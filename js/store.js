@@ -5,16 +5,35 @@ class Store {
   constructor() {
     this.storageKey = "BON_PRIX_SUIV_STATE_V4";
     this.authKey = "BON_PRIX_SUIV_AUTH_SESSION_V4";
+    this.repCatalogKey = "BON_PRIX_SUIV_REP_CATALOG_V1";
     this.failedAttempts = 0;
     this.lockoutUntil = 0;
     try {
       localStorage.removeItem("BON_PRIX_SUIV_AUTH_USER");
     } catch (e) {}
     this.state = this.loadState();
+    this.repCatalogOverrides = this.loadRepCatalogLocal();
     this.currentUser = this.loadCurrentUser();
     this.listeners = [];
     this.cloudStatus = "connecting"; // connecting, synced, offline
     this._isApplyingRemote = false;
+  }
+
+  loadRepCatalogLocal() {
+    try {
+      const saved = localStorage.getItem(this.repCatalogKey);
+      return saved ? JSON.parse(saved) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  _saveRepCatalogLocal() {
+    try {
+      localStorage.setItem(this.repCatalogKey, JSON.stringify(this.repCatalogOverrides || {}));
+    } catch (e) {
+      console.warn("Rep catalog local cache skipped (cloud holds full data):", e);
+    }
   }
 
   loadState() {
@@ -102,6 +121,7 @@ class Store {
       const { db, doc, getDoc, setDoc, collection, getDocs, onSnapshot } = window.fbSync;
       const stateRef = doc(db, "bon_prix_suiv", "main_state");
       const productsColRef = collection(db, "bon_prix_suiv_products");
+      const repCatalogColRef = collection(db, "bon_prix_suiv_rep_catalog");
 
       // 1. Load main state (users, reps, drivers, orders, deliveryRates, etc.)
       const snap = await getDoc(stateRef);
@@ -133,6 +153,22 @@ class Store {
         loadedProducts.sort((a, b) => (b.createdAt || b.id || "").localeCompare(a.createdAt || a.id || ""));
         this.state.products = loadedProducts;
         this._saveLocalCache();
+      }
+
+      // 2.5 Load Sales Reps per-product storefront overrides (custom prices & custom images)
+      try {
+        const repCatSnaps = await getDocs(repCatalogColRef);
+        const loadedOverrides = {};
+        repCatSnaps.forEach(d => {
+          const data = d.data();
+          if (data && data.repId && data.productId) {
+            loadedOverrides[`${data.repId}__${data.productId}`] = data;
+          }
+        });
+        this.repCatalogOverrides = loadedOverrides;
+        this._saveRepCatalogLocal();
+      } catch (e) {
+        console.warn("Could not load rep catalog overrides:", e);
       }
 
       this.cloudStatus = "synced";
@@ -171,6 +207,24 @@ class Store {
         }
       }, (err) => {
         console.warn("Firestore products snapshot error:", err);
+      });
+
+      // 5. Real-time listener on Sales Reps per-product storefront overrides
+      onSnapshot(repCatalogColRef, (querySnap) => {
+        if (!querySnap.metadata.hasPendingWrites) {
+          const remoteOverrides = {};
+          querySnap.forEach(d => {
+            const data = d.data();
+            if (data && data.repId && data.productId) {
+              remoteOverrides[`${data.repId}__${data.productId}`] = data;
+            }
+          });
+          this.repCatalogOverrides = remoteOverrides;
+          this._saveRepCatalogLocal();
+          this.notifyListeners();
+        }
+      }, (err) => {
+        console.warn("Firestore rep catalog snapshot error:", err);
       });
     } catch (e) {
       console.warn("Firebase Cloud Sync unavailable, using local storage:", e);
@@ -249,6 +303,97 @@ class Store {
       console.warn("Failed to delete product from Firestore:", e);
       return false;
     }
+  }
+
+  // --- Sales Rep Per-Product Storefront Overrides (تخصيص السعر والصور لمتجر المندوبة) ---
+  getRepProductOverride(repId, productId) {
+    if (!repId || !productId) return null;
+    return (this.repCatalogOverrides && this.repCatalogOverrides[`${repId}__${productId}`]) || null;
+  }
+
+  getRepEffectiveStorePrice(rep, product) {
+    if (!product) return 0;
+    const base = parseFloat(product.basePrice) || 0;
+    if (rep) {
+      const ov = this.getRepProductOverride(rep.id, product.id);
+      if (ov && ov.customPrice !== null && ov.customPrice !== undefined && ov.customPrice !== "") {
+        const cp = parseFloat(ov.customPrice);
+        if (!isNaN(cp) && cp >= base) return cp;
+      }
+      const margin = rep.storeMargin !== undefined ? parseFloat(rep.storeMargin) : 500;
+      return base + Math.max(0, isNaN(margin) ? 0 : margin);
+    }
+    return base;
+  }
+
+  getRepEffectiveProductImages(repId, product) {
+    if (!product) return [];
+    const ov = this.getRepProductOverride(repId, product.id);
+    if (ov && Array.isArray(ov.customImages) && ov.customImages.length > 0) {
+      return ov.customImages;
+    }
+    if (Array.isArray(product.images) && product.images.length > 0) {
+      return product.images;
+    }
+    return product.image ? [product.image] : [];
+  }
+
+  async saveRepProductOverride(repId, productId, { customPrice, customImages }) {
+    const product = this.getProductById(productId);
+    if (!product) throw new Error("المنتج غير موجود!");
+    const base = parseFloat(product.basePrice) || 0;
+
+    let finalPrice = null;
+    if (customPrice !== null && customPrice !== undefined && String(customPrice).trim() !== "") {
+      finalPrice = parseFloat(customPrice);
+      if (isNaN(finalPrice) || finalPrice < base) {
+        throw new Error(`سعر البيع في متجركِ (${customPrice} دج) يجب أن يكون أكبر من أو يساوي السعر المرجعي (${base} دج)!`);
+      }
+    }
+
+    const cleanImages = Array.isArray(customImages) ? customImages.filter(Boolean) : [];
+    const docId = `${repId}__${productId}`;
+    const payload = {
+      id: docId,
+      repId,
+      productId,
+      customPrice: finalPrice,
+      customImages: cleanImages,
+      updatedAt: new Date().toISOString()
+    };
+
+    if (!this.repCatalogOverrides) this.repCatalogOverrides = {};
+    this.repCatalogOverrides[docId] = payload;
+    this._saveRepCatalogLocal();
+    this.notifyListeners();
+
+    if (window.fbSync && window.fbSync.db) {
+      try {
+        const { db, doc, setDoc } = window.fbSync;
+        await setDoc(doc(db, "bon_prix_suiv_rep_catalog", docId), JSON.parse(JSON.stringify(payload)));
+      } catch (e) {
+        console.warn("Failed to sync rep product override to Firestore:", e);
+      }
+    }
+    return payload;
+  }
+
+  async resetRepProductOverride(repId, productId) {
+    const docId = `${repId}__${productId}`;
+    if (this.repCatalogOverrides && this.repCatalogOverrides[docId]) {
+      delete this.repCatalogOverrides[docId];
+      this._saveRepCatalogLocal();
+      this.notifyListeners();
+    }
+    if (window.fbSync && window.fbSync.db && window.fbSync.deleteDoc) {
+      try {
+        const { db, doc, deleteDoc } = window.fbSync;
+        await deleteDoc(doc(db, "bon_prix_suiv_rep_catalog", docId));
+      } catch (e) {
+        console.warn("Failed to delete rep product override from Firestore:", e);
+      }
+    }
+    return true;
   }
 
   computeSecurityToken(user) {

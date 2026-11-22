@@ -2585,18 +2585,31 @@ function renderRepCatalog(rep) {
         </div>
       ` : `
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${filteredProducts.map(p => `
-          <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col justify-between">
+        ${filteredProducts.map(p => {
+          const ov = window.store.getRepProductOverride(rep.id, p.id);
+          const effectiveImgs = window.store.getRepEffectiveProductImages(rep.id, p);
+          const mainImg = effectiveImgs[0] || p.image;
+          const effectivePrice = window.store.getRepEffectiveStorePrice(rep, p);
+          const repProfitUnit = Math.max(0, effectivePrice - (parseFloat(p.basePrice) || 0));
+          const hasCustomPrice = !!(ov && ov.customPrice !== null && ov.customPrice !== undefined);
+          const hasCustomImgs = !!(ov && Array.isArray(ov.customImages) && ov.customImages.length > 0);
+          return `
+          <div class="bg-white rounded-2xl border ${hasCustomPrice || hasCustomImgs ? 'border-pink-300 ring-1 ring-pink-100' : 'border-slate-200'} overflow-hidden shadow-sm flex flex-col justify-between">
             <div>
               <div class="relative h-40 bg-slate-100">
-                <img id="rep-prd-img-${p.id}" src="${p.image}" onclick="openProductGalleryModal('${p.id}')" class="w-full h-full object-cover cursor-pointer" alt="${p.name}" />
+                <img id="rep-prd-img-${p.id}" src="${mainImg}" onclick="openProductGalleryModal('${p.id}', '${rep.id}')" class="w-full h-full object-cover cursor-pointer" alt="${p.name}" />
                 <span class="absolute top-2.5 right-2.5 bg-slate-900/70 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                   ${p.category}
                 </span>
-                ${(p.images && p.images.length > 1) ? `
-                  <button type="button" onclick="openProductGalleryModal('${p.id}')" class="absolute top-2.5 left-2.5 bg-slate-900/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
-                    🖼️ ${p.images.length} صور
+                ${effectiveImgs.length > 1 ? `
+                  <button type="button" onclick="openProductGalleryModal('${p.id}', '${rep.id}')" class="absolute top-2.5 left-2.5 bg-slate-900/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                    🖼️ ${effectiveImgs.length} صور
                   </button>
+                ` : ''}
+                ${hasCustomImgs ? `
+                  <span class="absolute bottom-2.5 left-2.5 bg-pink-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                    ✨ صور مخصصة
+                  </span>
                 ` : ''}
                 <span class="absolute bottom-2.5 right-2.5 text-xs font-bold px-2.5 py-0.5 rounded-lg ${
                   p.unlimitedStock ? 'bg-blue-600 text-white' : (p.stock === 0 ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white')
@@ -2604,9 +2617,9 @@ function renderRepCatalog(rep) {
                   ${p.unlimitedStock ? '∞ متوفر باستمرار' : (p.stock === 0 ? 'غير متوفر' : `متوفر: ${p.stock} قطعة`)}
                 </span>
               </div>
-              ${(p.images && p.images.length > 1) ? `
+              ${effectiveImgs.length > 1 ? `
                 <div class="flex gap-1.5 px-3 pt-2 overflow-x-auto">
-                  ${p.images.map((imgUrl, idx) => `
+                  ${effectiveImgs.map((imgUrl, idx) => `
                     <img src="${imgUrl}" onclick="document.getElementById('rep-prd-img-${p.id}').src='${imgUrl}'" class="w-10 h-10 rounded-lg object-cover border border-slate-200 hover:border-pink-500 cursor-pointer shrink-0" alt="صورة ${idx + 1}" />
                   `).join('')}
                 </div>
@@ -2615,14 +2628,31 @@ function renderRepCatalog(rep) {
                 <h4 class="font-bold text-slate-900 text-sm mb-1">${p.name}</h4>
                 <p class="text-xs text-slate-500 line-clamp-2 mb-3">${p.description}</p>
                 
-                <div class="bg-pink-50 border border-pink-100 p-2.5 rounded-xl flex items-center justify-between">
-                  <span class="text-xs text-pink-900 font-bold">سعر المتجر المعتمد لكِ:</span>
-                  <span class="text-sm font-extrabold text-pink-700">${p.basePrice.toLocaleString()} دج</span>
+                <div class="space-y-1.5">
+                  <div class="bg-slate-50 border border-slate-200 p-2 rounded-xl flex items-center justify-between text-xs">
+                    <span class="text-slate-600 font-bold">السعر المرجعي لكِ:</span>
+                    <span class="font-extrabold text-slate-800">${p.basePrice.toLocaleString()} دج</span>
+                  </div>
+                  <div class="bg-pink-50 border border-pink-200 p-2 rounded-xl flex items-center justify-between text-xs">
+                    <div>
+                      <span class="text-pink-900 font-bold block">سعر البيع في متجركِ:</span>
+                      <span class="text-[10px] text-emerald-700 font-bold">ربحكِ: +${repProfitUnit.toLocaleString()} دج ${hasCustomPrice ? '(سعر مخصص ✨)' : '(تلقائي)'}</span>
+                    </div>
+                    <span class="text-sm font-black text-pink-700">${effectivePrice.toLocaleString()} دج</span>
+                  </div>
                 </div>
               </div>
             </div>
 
             <div class="p-3 bg-slate-50 border-t border-slate-100 space-y-2">
+              <button
+                type="button"
+                onclick="openRepCustomizeProductModal('${rep.id}', '${p.id}')"
+                class="w-full py-2 px-3 rounded-xl bg-white hover:bg-pink-50 text-pink-700 border border-pink-300 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
+              >
+                <span>🎨</span>
+                <span>تعديل السعر والصور لمتجري</span>
+              </button>
               ${(() => {
                 const inCart = getCartItemQty(p.id);
                 const disabled = !p.unlimitedStock && window.store.getAvailableStock(p.id) <= 0;
@@ -2668,7 +2698,8 @@ function renderRepCatalog(rep) {
               })()}
             </div>
           </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
       `}
     </div>
@@ -3259,10 +3290,12 @@ function addModalImageFromUrl(inputId, previewImgId, galleryId, countId) {
   showToast("تمت إضافة الصورة للمنتج 🖼️");
 }
 
-function openProductGalleryModal(productId) {
+function openProductGalleryModal(productId, repId = null) {
   const p = window.store.getProductById(productId);
   if (!p) return;
-  const imgs = (Array.isArray(p.images) && p.images.length > 0) ? p.images : [p.image];
+  const imgs = repId
+    ? window.store.getRepEffectiveProductImages(repId, p)
+    : ((Array.isArray(p.images) && p.images.length > 0) ? p.images : [p.image]);
   const modal = document.getElementById("modal-container");
   modal.innerHTML = `
     <div class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeModal()">
@@ -4762,6 +4795,151 @@ function handleSaveRepStoreMargin(e, repId) {
   window.store.updateRepStoreMargin(repId, margin);
   closeModal();
   showToast(`تم تحديث هامش ربح متجركِ (+${margin} دج فوق السعر المرجعي) 🌸`);
+}
+
+// ==========================================
+// SALES REP PER-PRODUCT CUSTOM PRICE & IMAGES FOR HER STOREFRONT
+// (تعديل سعر وصور كل منتج في متجر المندوبة الخاص)
+// ==========================================
+function openRepCustomizeProductModal(repId, productId) {
+  const rep = window.store.getRepById(repId);
+  const p = window.store.getProductById(productId);
+  if (!rep || !p) return;
+
+  const ov = window.store.getRepProductOverride(repId, productId);
+  const effectivePrice = window.store.getRepEffectiveStorePrice(rep, p);
+  const effectiveImgs = window.store.getRepEffectiveProductImages(repId, p);
+  modalProductImages = [...effectiveImgs];
+
+  const profitUnit = Math.max(0, effectivePrice - (parseFloat(p.basePrice) || 0));
+  const modal = document.getElementById("modal-container");
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-fade-in max-h-[92vh] overflow-y-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <h3 class="text-sm font-black text-slate-900">🎨 تخصيص المنتج لمتجركِ الإلكتروني</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">${p.name}</p>
+          </div>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+        </div>
+
+        <p class="text-[11px] text-pink-800 bg-pink-50 border border-pink-200 rounded-2xl p-3 leading-relaxed">
+          التعديلات هنا تظهر <strong>في متجركِ الخاص فقط</strong> (لا تؤثر على المتجر العام ولا على باقي المندوبات).
+        </p>
+
+        <form onsubmit="handleSaveRepProductOverride(event, '${rep.id}', '${p.id}')" class="space-y-4 text-xs">
+          <!-- Custom Selling Price -->
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-slate-600">السعر المرجعي (سعر المتجر لكِ):</span>
+              <span class="font-extrabold text-slate-900">${p.basePrice.toLocaleString()} دج</span>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-800 mb-1">سعر البيع لهذا المنتج في متجركِ (دج):</label>
+              <input
+                type="number"
+                id="rep-custom-price"
+                min="${p.basePrice}"
+                value="${effectivePrice}"
+                oninput="updateRepCustomizeProfitPreview(${p.basePrice})"
+                required
+                class="w-full bg-white border border-pink-300 rounded-xl p-2.5 font-black text-pink-700 text-sm outline-none focus:border-pink-600"
+              />
+            </div>
+            <div class="flex items-center justify-between text-[11px] pt-1">
+              <span class="font-bold text-slate-600">ربحكِ الصافي في كل قطعة:</span>
+              <span id="rep-custom-profit-preview" class="font-black text-emerald-600">+${profitUnit.toLocaleString()} دج</span>
+            </div>
+          </div>
+
+          <!-- Custom Product Images -->
+          <div class="space-y-2 p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+            <div class="flex items-center justify-between">
+              <label class="block font-bold text-slate-800 text-xs">صور المنتج في متجركِ الخاص 🖼️:</label>
+              <span id="rep-prd-images-count" class="text-[10px] font-bold text-pink-600">${modalProductImages.length} صور مضافة</span>
+            </div>
+
+            <div class="relative w-full h-36 bg-white border-2 border-dashed border-slate-300 rounded-xl overflow-hidden flex items-center justify-center">
+              <img id="rep-prd-image-preview" src="${modalProductImages[0] || p.image}" class="w-full h-full object-cover" alt="معاينة الصورة" />
+            </div>
+
+            <div id="rep-prd-images-gallery" class="flex flex-wrap gap-2 pt-1"></div>
+
+            <label class="cursor-pointer w-full bg-white hover:bg-pink-50 text-pink-700 font-bold text-xs py-2.5 px-3 rounded-xl border border-pink-300 flex items-center justify-center gap-1.5 shadow-2xs transition-colors">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>رفع صور جديدة من هاتفكِ / جهازكِ 📷</span>
+              <input type="file" accept="image/*" multiple class="hidden" onchange="handleProductImageUpload(event, 'rep-prd-image-url', 'rep-prd-image-preview', 'rep-prd-images-gallery', 'rep-prd-images-count')" />
+            </label>
+
+            <div class="flex gap-1.5">
+              <input type="text" id="rep-prd-image-url" value="" placeholder="أو الصقي رابط صورة واضغطي + لإضافتها..." class="flex-1 bg-white border border-slate-200 rounded-lg p-1.5 text-[10px] text-slate-600 outline-none focus:border-pink-600" />
+              <button type="button" onclick="addModalImageFromUrl('rep-prd-image-url', 'rep-prd-image-preview', 'rep-prd-images-gallery', 'rep-prd-images-count')" class="px-2.5 py-1 bg-slate-800 text-white rounded-lg text-[10px] font-bold">+ إضافة</button>
+            </div>
+            <p class="text-[10px] text-slate-400">اضغطي على أي صورة مصغرة لجعلها الصورة الرئيسية، أو × لحذفها.</p>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            ${ov ? `
+              <button type="button" onclick="handleResetRepProductOverride('${rep.id}', '${p.id}')" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 font-bold text-[11px]">
+                ↩️ استعادة الافتراضي
+              </button>
+            ` : `<span></span>`}
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold">إلغاء</button>
+              <button type="submit" class="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white font-extrabold shadow-md">حفظ لمتجري ✓</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  renderModalImageGallery('rep-prd-image-preview', 'rep-prd-images-gallery', 'rep-prd-images-count');
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function updateRepCustomizeProfitPreview(basePrice) {
+  const input = document.getElementById("rep-custom-price");
+  const out = document.getElementById("rep-custom-profit-preview");
+  if (!input || !out) return;
+  const val = parseFloat(input.value) || 0;
+  const diff = val - (parseFloat(basePrice) || 0);
+  if (diff < 0) {
+    out.className = "font-black text-red-600";
+    out.innerText = `أقل من السعر المرجعي! (${diff.toLocaleString()} دج)`;
+  } else {
+    out.className = "font-black text-emerald-600";
+    out.innerText = `+${diff.toLocaleString()} دج`;
+  }
+}
+
+async function handleSaveRepProductOverride(e, repId, productId) {
+  e.preventDefault();
+  const priceVal = document.getElementById("rep-custom-price").value;
+  const extraUrl = document.getElementById("rep-prd-image-url") ? document.getElementById("rep-prd-image-url").value.trim() : "";
+  const images = [...modalProductImages];
+  if (extraUrl) images.push(extraUrl);
+
+  try {
+    await window.store.saveRepProductOverride(repId, productId, {
+      customPrice: priceVal,
+      customImages: images
+    });
+    modalProductImages = [];
+    closeModal();
+    showToast("تم حفظ السعر والصور المخصصة لمتجركِ الإلكتروني بنجاح 🌸✨");
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function handleResetRepProductOverride(repId, productId) {
+  if (!confirm("هل تريدين استعادة السعر والصور الافتراضية لهذا المنتج في متجركِ؟")) return;
+  await window.store.resetRepProductOverride(repId, productId);
+  modalProductImages = [];
+  closeModal();
+  showToast("تمت استعادة السعر والصور الافتراضية للمنتج ↩️");
 }
 
 function confirmResetDemo() {

@@ -12,6 +12,7 @@ const shopState = {
     tiktokPixelId: ""
   },
   activeRep: null, // populated when URL has ?rep=REP-XX
+  repOverrides: {}, // per-product customPrice & customImages from bon_prix_suiv_rep_catalog
   searchQuery: "",
   categoryFilter: "all",
   cart: [], // [{ productId, quantity }]
@@ -24,14 +25,37 @@ function getUrlRepParam() {
   return params.get("rep") || "";
 }
 
+function getShopRepOverride(productId) {
+  if (!shopState.activeRep || !productId) return null;
+  return (shopState.repOverrides && shopState.repOverrides[`${shopState.activeRep.id}__${productId}`]) || null;
+}
+
+function getShopProductImages(p) {
+  if (!p) return [];
+  const ov = getShopRepOverride(p.id);
+  if (ov && Array.isArray(ov.customImages) && ov.customImages.length > 0) {
+    return ov.customImages;
+  }
+  if (Array.isArray(p.images) && p.images.length > 0) {
+    return p.images;
+  }
+  return p.image ? [p.image] : [];
+}
+
 function getShopProductPrice(p) {
+  const base = parseFloat(p.basePrice) || 0;
   if (shopState.activeRep) {
+    const ov = getShopRepOverride(p.id);
+    if (ov && ov.customPrice !== null && ov.customPrice !== undefined && ov.customPrice !== "") {
+      const cp = parseFloat(ov.customPrice);
+      if (!isNaN(cp) && cp >= base) return cp;
+    }
     const margin = shopState.activeRep.storeMargin !== undefined ? parseFloat(shopState.activeRep.storeMargin) : 500;
-    return (parseFloat(p.basePrice) || 0) + Math.max(0, margin);
+    return base + Math.max(0, isNaN(margin) ? 0 : margin);
   }
   return (p.storePrice !== undefined && p.storePrice !== "" && parseFloat(p.storePrice) > 0)
     ? parseFloat(p.storePrice)
-    : (parseFloat(p.basePrice) || 0);
+    : base;
 }
 
 function getShopReservedStock(productId) {
@@ -78,12 +102,29 @@ window.initPublicShop = async function() {
     const { db, doc, getDoc, collection, getDocs, onSnapshot } = window.shopFb;
     const stateRef = doc(db, "bon_prix_suiv", "main_state");
     const productsCol = collection(db, "bon_prix_suiv_products");
+    const repCatalogCol = collection(db, "bon_prix_suiv_rep_catalog");
+    const repParam = getUrlRepParam();
 
-    const [mainSnap, prodSnaps] = await Promise.all([getDoc(stateRef), getDocs(productsCol)]);
+    const [mainSnap, prodSnaps, repCatSnaps] = await Promise.all([
+      getDoc(stateRef),
+      getDocs(productsCol),
+      repParam ? getDocs(repCatalogCol) : Promise.resolve(null)
+    ]);
     if (mainSnap.exists()) {
       shopState.mainData = mainSnap.data();
     } else {
       shopState.mainData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+    }
+
+    if (repCatSnaps && !repCatSnaps.empty) {
+      const ovMap = {};
+      repCatSnaps.forEach(d => {
+        const data = d.data();
+        if (data && data.repId && data.productId) {
+          ovMap[`${data.repId}__${data.productId}`] = data;
+        }
+      });
+      shopState.repOverrides = ovMap;
     }
 
     if (!prodSnaps.empty) {
@@ -117,13 +158,29 @@ window.initPublicShop = async function() {
         renderShop();
       }
     });
+
+    if (repParam) {
+      onSnapshot(repCatalogCol, (qSnap) => {
+        const ovMap = {};
+        qSnap.forEach(d => {
+          const data = d.data();
+          if (data && data.repId && data.productId) {
+            ovMap[`${data.repId}__${data.productId}`] = data;
+          }
+        });
+        shopState.repOverrides = ovMap;
+        renderShop();
+      });
+    }
   } catch (e) {
     console.error("Shop load error:", e);
     // Fallback to localStorage if offline
     try {
       const saved = localStorage.getItem("BON_PRIX_SUIV_STATE_V4");
+      const savedOv = localStorage.getItem("BON_PRIX_SUIV_REP_CATALOG_V1");
       shopState.mainData = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(DEFAULT_DATA));
       shopState.products = shopState.mainData.products || [];
+      shopState.repOverrides = savedOv ? JSON.parse(savedOv) : {};
       hydrateShopFromMainData();
       renderShop();
     } catch (e2) {
@@ -240,7 +297,7 @@ function setShopCategory(cat) {
 function openShopLightbox(productId) {
   const p = shopState.products.find(x => x.id === productId);
   if (!p) return;
-  const imgs = (Array.isArray(p.images) && p.images.length > 0) ? p.images : [p.image];
+  const imgs = getShopProductImages(p);
   document.getElementById("shop-modal").innerHTML = `
     <div class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4" onclick="if(event.target===this) closeShopModal()">
       <div class="bg-white rounded-3xl max-w-lg w-full p-4 shadow-2xl space-y-3">
@@ -572,10 +629,6 @@ function renderShop() {
         </div>
 
         <div class="flex items-center gap-2">
-          <a href="./index.html" title="الانتقال إلى تطبيق المخزون ومتابعة الطلبيات" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-colors">
-            <span>📦</span>
-            <span class="hidden sm:inline">تطبيق التسيير</span>
-          </a>
           <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200">
             <span>💬 واتساب</span>
           </a>
@@ -641,7 +694,7 @@ function renderShop() {
           ${filtered.map(p => {
             const price = getShopProductPrice(p);
             const inCart = getShopCartQty(p.id);
-            const imgs = (Array.isArray(p.images) && p.images.length > 0) ? p.images : [p.image];
+            const imgs = getShopProductImages(p);
             return `
               <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
                 <div>
