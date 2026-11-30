@@ -1628,8 +1628,8 @@ function renderAdminProducts() {
           return `
           <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
             <div>
-              <div class="relative h-44 bg-slate-100 overflow-hidden">
-                <img id="admin-prd-img-${p.id}" src="${p.image}" onclick="openProductGalleryModal('${p.id}')" class="w-full h-full object-cover cursor-pointer" alt="${p.name}" />
+              <div class="relative h-48 sm:h-44 bg-white border-b border-slate-100 overflow-hidden flex items-center justify-center">
+                <img id="admin-prd-img-${p.id}" src="${p.image}" onclick="openProductGalleryModal('${p.id}')" class="w-full h-full object-contain cursor-pointer" alt="${p.name}" />
                 <span class="absolute top-2.5 right-2.5 bg-slate-900/70 backdrop-blur-md text-white text-[11px] font-bold px-2 py-0.5 rounded-md">
                   ${p.category}
                 </span>
@@ -1855,14 +1855,30 @@ function renderAdminDeliveryRates() {
                   <td class="p-3 font-bold text-slate-900">${r.wilayaName}</td>
                   <td class="p-3 font-extrabold text-emerald-700">${(r.deskFee ?? Math.max(150, r.defaultFee - 200)).toLocaleString()} دج</td>
                   <td class="p-3 font-extrabold text-blue-700">${(r.homeFee ?? r.defaultFee).toLocaleString()} دج</td>
-                  <td class="p-3 text-slate-500 max-w-md">${r.communes}</td>
+                  <td class="p-3 text-slate-500 max-w-md">
+                    <div>${r.communes}</div>
+                    ${Array.isArray(r.communeRates) && r.communeRates.length > 0 ? `
+                      <div class="flex flex-wrap gap-1 mt-1.5">
+                        ${r.communeRates.map(c => `
+                          <span class="inline-flex items-center gap-1 text-[10px] bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-lg font-bold">
+                            📍 ${c.name}: مكتب ${Number(c.deskFee).toLocaleString()} | منزل ${Number(c.homeFee).toLocaleString()} دج
+                          </span>
+                        `).join('')}
+                      </div>
+                    ` : ''}
+                  </td>
                   <td class="p-3 text-center whitespace-nowrap">
-                    <button onclick="openEditDeliveryRateModal('${r.id}')" title="تعديل الأسعار (المكتب والمنزل)" class="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50">
-                      <i data-lucide="edit-3" class="w-4 h-4"></i>
-                    </button>
-                    <button onclick="confirmDeleteDeliveryRate('${r.id}')" title="حذف" class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50">
-                      <i data-lucide="trash-2" class="w-4 h-4"></i>
-                    </button>
+                    <div class="flex items-center justify-center gap-1 flex-wrap">
+                      <button onclick="openManageCommunesModal('${r.id}')" title="إضافة وتعديل أسعار البلديات" class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-lg font-bold text-[11px] transition-colors">
+                        🏘️ البلديات والأسعار
+                      </button>
+                      <button onclick="openEditDeliveryRateModal('${r.id}')" title="تعديل أسعار الولاية (المكتب والمنزل)" class="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50">
+                        <i data-lucide="edit-3" class="w-4 h-4"></i>
+                      </button>
+                      <button onclick="confirmDeleteDeliveryRate('${r.id}')" title="حذف" class="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               `).join('')}
@@ -2389,7 +2405,8 @@ function renderRepNewOrderForm(rep) {
 
             <div>
               <label class="block text-[11px] font-bold text-slate-600 mb-1">البلدية أو المنطقة:</label>
-              <input type="text" id="order-commune" required placeholder="مثلاً: بئر الجير / متليلي..." class="w-full text-xs bg-white border border-slate-200 rounded-xl p-2.5 outline-none focus:border-pink-500" />
+              <input type="text" id="order-commune" list="order-communes-datalist" oninput="onOrderWilayaChange()" required placeholder="اختر أو اكتب اسم البلدية..." class="w-full text-xs bg-white border border-slate-200 rounded-xl p-2.5 outline-none focus:border-pink-500" />
+              <datalist id="order-communes-datalist"></datalist>
             </div>
           </div>
 
@@ -2596,8 +2613,8 @@ function renderRepCatalog(rep) {
           return `
           <div class="bg-white rounded-2xl border ${hasCustomPrice || hasCustomImgs ? 'border-pink-300 ring-1 ring-pink-100' : 'border-slate-200'} overflow-hidden shadow-sm flex flex-col justify-between">
             <div>
-              <div class="relative h-40 bg-slate-100">
-                <img id="rep-prd-img-${p.id}" src="${mainImg}" onclick="openProductGalleryModal('${p.id}', '${rep.id}')" class="w-full h-full object-cover cursor-pointer" alt="${p.name}" />
+              <div class="relative h-48 sm:h-40 bg-white border-b border-slate-100 flex items-center justify-center">
+                <img id="rep-prd-img-${p.id}" src="${mainImg}" onclick="openProductGalleryModal('${p.id}', '${rep.id}')" class="w-full h-full object-contain cursor-pointer" alt="${p.name}" />
                 <span class="absolute top-2.5 right-2.5 bg-slate-900/70 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
                   ${p.category}
                 </span>
@@ -3715,23 +3732,162 @@ function confirmDeleteDeliveryRate(id) {
   }
 }
 
-// Rep Order Handlers with Delivery Type (Home/Desk) & Subsidy
+// Manage Communes & Custom Per-Commune Delivery Prices (إضافة وتعديل أسعار البلديات)
+function openManageCommunesModal(rateId) {
+  const rate = window.store.getDeliveryRates().find(r => r.id === rateId);
+  if (!rate) return;
+  const communeRates = Array.isArray(rate.communeRates) ? rate.communeRates : [];
+
+  const modal = document.getElementById("modal-container");
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+      <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fade-in max-h-[92vh] overflow-y-auto space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <h3 class="text-sm font-black text-slate-900">🏘️ بلديات وأسعار توصيل: ${rate.wilayaName}</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">السعر العام للولاية: مكتب ${rate.deskFee} دج | منزل ${rate.homeFee} دج</p>
+          </div>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+        </div>
+
+        <!-- Add / Edit Commune Form -->
+        <form onsubmit="handleAddOrUpdateCommuneRate(event, '${rate.id}')" class="p-3.5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-3 text-xs">
+          <div class="font-bold text-blue-900" id="commune-form-title">➕ إضافة بلدية جديدة أو تعديل سعر بلدية:</div>
+          <input type="hidden" id="cm-old-name" value="" />
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">اسم البلدية:</label>
+            <input type="text" id="cm-name" required placeholder="مثلاً: متليلي، بئر الجير، بوفاريك..." class="w-full bg-white border border-slate-200 rounded-xl p-2.5 font-bold outline-none focus:border-blue-600" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">سعر المكتب 🏢 (دج):</label>
+              <input type="number" id="cm-desk-fee" min="0" value="${rate.deskFee}" required class="w-full bg-white border border-slate-200 rounded-xl p-2.5 font-extrabold text-emerald-700 outline-none" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">سعر باب المنزل 🏠 (دج):</label>
+              <input type="number" id="cm-home-fee" min="0" value="${rate.homeFee}" required class="w-full bg-white border border-slate-200 rounded-xl p-2.5 font-extrabold text-blue-700 outline-none" />
+            </div>
+          </div>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" onclick="resetCommuneEditForm(${rate.deskFee}, ${rate.homeFee})" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-600 font-bold text-[11px]">تفريغ</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-xs">حفظ البلدية والسعر ✓</button>
+          </div>
+        </form>
+
+        <!-- Existing Custom Commune Rates -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-slate-800">البلديات المخصصة لهذه الولاية (${communeRates.length}):</h4>
+          ${communeRates.length === 0 ? `
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-center text-[11px] text-slate-500">
+              لم تُضف أسعار مخصصة لبلديات بعد — جميع بلديات هذه الولاية تستخدم السعر العام أعلاه.
+            </div>
+          ` : `
+            <div class="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+              ${communeRates.map(c => `
+                <div class="p-3 bg-white flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div class="font-extrabold text-slate-900">📍 ${c.name}</div>
+                    <div class="text-[11px] text-slate-600 mt-0.5">
+                      مكتب: <strong class="text-emerald-700">${Number(c.deskFee).toLocaleString()} دج</strong> |
+                      منزل: <strong class="text-blue-700">${Number(c.homeFee).toLocaleString()} دج</strong>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="fillCommuneEditForm('${c.name.replace(/'/g, "\\'")}', ${c.deskFee}, ${c.homeFee})" class="px-2.5 py-1 bg-slate-100 hover:bg-blue-50 text-blue-700 rounded-lg font-bold text-[11px]">✏️ تعديل</button>
+                    <button type="button" onclick="handleDeleteCommuneRate('${rate.id}', '${c.name.replace(/'/g, "\\'")}')" class="px-2.5 py-1 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white rounded-lg font-bold text-[11px]">🗑️</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeModal()" class="px-5 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs">إغلاق</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function fillCommuneEditForm(name, deskFee, homeFee) {
+  const oldEl = document.getElementById("cm-old-name");
+  const nameEl = document.getElementById("cm-name");
+  const deskEl = document.getElementById("cm-desk-fee");
+  const homeEl = document.getElementById("cm-home-fee");
+  const titleEl = document.getElementById("commune-form-title");
+  if (oldEl) oldEl.value = name;
+  if (nameEl) { nameEl.value = name; nameEl.focus(); }
+  if (deskEl) deskEl.value = deskFee;
+  if (homeEl) homeEl.value = homeFee;
+  if (titleEl) titleEl.innerText = `✏️ تعديل سعر بلدية: ${name}`;
+}
+
+function resetCommuneEditForm(defaultDesk, defaultHome) {
+  const oldEl = document.getElementById("cm-old-name");
+  const nameEl = document.getElementById("cm-name");
+  const deskEl = document.getElementById("cm-desk-fee");
+  const homeEl = document.getElementById("cm-home-fee");
+  const titleEl = document.getElementById("commune-form-title");
+  if (oldEl) oldEl.value = "";
+  if (nameEl) nameEl.value = "";
+  if (deskEl) deskEl.value = defaultDesk;
+  if (homeEl) homeEl.value = defaultHome;
+  if (titleEl) titleEl.innerText = "➕ إضافة بلدية جديدة أو تعديل سعر بلدية:";
+}
+
+function handleAddOrUpdateCommuneRate(e, rateId) {
+  e.preventDefault();
+  const oldName = document.getElementById("cm-old-name").value;
+  const name = document.getElementById("cm-name").value;
+  const deskFee = document.getElementById("cm-desk-fee").value;
+  const homeFee = document.getElementById("cm-home-fee").value;
+  try {
+    window.store.addOrUpdateCommuneRate(rateId, { name, homeFee, deskFee, oldName });
+    showToast(`تم حفظ سعر التوصيل لبلدية "${name}" بنجاح 🏘️`);
+    openManageCommunesModal(rateId);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function handleDeleteCommuneRate(rateId, communeName) {
+  if (!confirm(`هل تريد حذف السعر المخصص لبلدية "${communeName}"؟`)) return;
+  window.store.deleteCommuneRate(rateId, communeName);
+  showToast(`تم حذف السعر المخصص لبلدية "${communeName}"`);
+  openManageCommunesModal(rateId);
+}
+
+// Rep Order Handlers with Delivery Type (Home/Desk), Wilaya + Commune Rates & Subsidy
 function onOrderWilayaChange() {
   const select = document.getElementById("order-wilaya-select");
   const typeSelect = document.getElementById("order-delivery-type");
+  const communeInput = document.getElementById("order-commune");
+  const datalist = document.getElementById("order-communes-datalist");
   const standardInput = document.getElementById("order-standard-delivery");
   const chargedInput = document.getElementById("order-charged-delivery");
 
   if (!select || !standardInput || !chargedInput) return;
 
-  const opt = select.options[select.selectedIndex];
+  const wilayaName = select.value;
   const delType = typeSelect ? typeSelect.value : "home";
-  if (!opt || !opt.value) {
+  const communeName = communeInput ? communeInput.value : "";
+
+  if (datalist) {
+    const rate = window.store.getDeliveryRateForWilaya(wilayaName);
+    const names = new Set();
+    if (rate) {
+      (rate.communeRates || []).forEach(c => c.name && names.add(c.name.trim()));
+      (rate.communes || "").split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => names.add(n));
+    }
+    datalist.innerHTML = Array.from(names).map(n => `<option value="${n}"></option>`).join('');
+  }
+
+  if (!wilayaName) {
     standardInput.value = 0;
     chargedInput.value = 0;
   } else {
-    const attrName = delType === "desk" ? "data-deskfee" : "data-homefee";
-    const fee = parseFloat(opt.getAttribute(attrName)) || parseFloat(opt.getAttribute("data-homefee")) || 500;
+    const fee = window.store.getDeliveryFee(wilayaName, communeName, delType);
     standardInput.value = fee;
     chargedInput.value = fee;
     chargedInput.max = fee;
@@ -4748,12 +4904,14 @@ function openRepStoreLinkModal(repId) {
   if (!rep) return;
   const repShopUrl = `${getBaseStorefrontUrl()}?rep=${encodeURIComponent(rep.id)}`;
   const currentMargin = rep.storeMargin !== undefined ? rep.storeMargin : 500;
+  const defaultStoreName = (window.store.getStoreSettings && window.store.getStoreSettings().storeName) || "Bon Prix Suiv";
+  const currentStoreName = rep.storeName || defaultStoreName;
   const modal = document.getElementById("modal-container");
   modal.innerHTML = `
     <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-3">
-      <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-fade-in space-y-4">
+      <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-fade-in max-h-[92vh] overflow-y-auto space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-          <h3 class="text-sm font-black text-slate-900">🌸 رابط متجركِ الإلكتروني الخاص</h3>
+          <h3 class="text-sm font-black text-slate-900">🌸 إعدادات ورابط متجركِ الإلكتروني الخاص</h3>
           <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
         </div>
 
@@ -4774,14 +4932,19 @@ function openRepStoreLinkModal(repId) {
 
         <form onsubmit="handleSaveRepStoreMargin(event, '${rep.id}')" class="space-y-3 text-xs">
           <div>
-            <label class="block font-bold text-slate-700 mb-1">هامش ربحكِ المضاف فوق السعر المرجعي في متجركِ (دج للقطعة):</label>
+            <label class="block font-bold text-slate-700 mb-1">اسم متجركِ الإلكتروني (يظهر للزبائن في متجركِ):</label>
+            <input type="text" id="rep-store-name" value="${currentStoreName.replace(/"/g, '&quot;')}" placeholder="مثلاً: متجر الأناقة، بوتيك سارة..." required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-extrabold text-slate-900 outline-none focus:border-pink-600" />
+          </div>
+
+          <div>
+            <label class="block font-bold text-slate-700 mb-1">هامش ربحكِ الافتراضي فوق السعر المرجعي (دج للقطعة):</label>
             <input type="number" id="rep-store-margin" min="0" value="${currentMargin}" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-extrabold text-pink-700" />
-            <span class="text-[10px] text-slate-500 mt-1 block">مثلاً: إذا كان السعر المرجعي 2000 دج وهامش ربحكِ 500 دج، يظهر المنتج في متجركِ بـ 2500 دج.</span>
+            <span class="text-[10px] text-slate-500 mt-1 block">مثلاً: إذا كان السعر المرجعي 2000 دج وهامش ربحكِ 500 دج، يظهر المنتج بـ 2500 دج (ويمكنكِ تخصيص سعر كل منتج منفرداً من كتالوج المنتجات).</span>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold">إغلاق</button>
-            <button type="submit" class="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white font-bold shadow-md">حفظ هامش الربح ✓</button>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white font-bold shadow-md">حفظ إعدادات متجري ✓</button>
           </div>
         </form>
       </div>
@@ -4792,9 +4955,11 @@ function openRepStoreLinkModal(repId) {
 function handleSaveRepStoreMargin(e, repId) {
   e.preventDefault();
   const margin = document.getElementById("rep-store-margin").value;
-  window.store.updateRepStoreMargin(repId, margin);
+  const storeNameEl = document.getElementById("rep-store-name");
+  const storeName = storeNameEl ? storeNameEl.value.trim() : "";
+  window.store.updateRepStoreMargin(repId, margin, storeName);
   closeModal();
-  showToast(`تم تحديث هامش ربح متجركِ (+${margin} دج فوق السعر المرجعي) 🌸`);
+  showToast(`تم حفظ اسم متجركِ ("${storeName}") وهامش الربح بنجاح 🌸`);
 }
 
 // ==========================================

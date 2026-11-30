@@ -189,13 +189,35 @@ window.initPublicShop = async function() {
   }
 };
 
+function getEffectiveShopName() {
+  if (shopState.activeRep && shopState.activeRep.storeName && shopState.activeRep.storeName.trim()) {
+    return shopState.activeRep.storeName.trim();
+  }
+  return (shopState.settings && shopState.settings.storeName) || "Bon Prix Suiv";
+}
+
+function getShopDeliveryFee(wilayaName, communeName = "", delType = "home") {
+  if (!wilayaName) return 0;
+  const rate = (shopState.deliveryRates || []).find(r => r.wilayaName === wilayaName);
+  if (!rate) return 0;
+  const cleanCommune = (communeName || "").trim().toLowerCase();
+  if (cleanCommune && Array.isArray(rate.communeRates) && rate.communeRates.length > 0) {
+    const cRate = rate.communeRates.find(c => c.name && c.name.trim().toLowerCase() === cleanCommune);
+    if (cRate) {
+      return delType === "desk" ? (parseFloat(cRate.deskFee) || 0) : (parseFloat(cRate.homeFee) || 0);
+    }
+  }
+  return delType === "desk" ? (parseFloat(rate.deskFee) || 0) : (parseFloat(rate.homeFee ?? rate.defaultFee) || 0);
+}
+
 function hydrateShopFromMainData() {
   const data = shopState.mainData || {};
   shopState.deliveryRates = (data.deliveryRates && data.deliveryRates.length > 0)
     ? data.deliveryRates.map(r => ({
         ...r,
         homeFee: r.homeFee ?? r.defaultFee ?? 500,
-        deskFee: r.deskFee ?? Math.max(150, (r.defaultFee || 500) - 200)
+        deskFee: r.deskFee ?? Math.max(150, (r.defaultFee || 500) - 200),
+        communeRates: Array.isArray(r.communeRates) ? r.communeRates : []
       }))
     : DEFAULT_DATA.deliveryRates;
   shopState.reps = data.reps || [];
@@ -208,7 +230,7 @@ function hydrateShopFromMainData() {
   };
   const repParam = getUrlRepParam();
   shopState.activeRep = repParam ? shopState.reps.find(r => r.id === repParam) || null : null;
-  document.title = `${shopState.settings.storeName} | المتجر الإلكتروني`;
+  document.title = `${getEffectiveShopName()} | المتجر الإلكتروني`;
 }
 
 function shopToast(msg, type = "success") {
@@ -397,7 +419,8 @@ function openShopCheckoutModal() {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label class="block font-bold text-slate-700 mb-1">البلدية:</label>
-                <input type="text" id="sc-commune" required placeholder="اسم البلدية" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:border-red-600" />
+                <input type="text" id="sc-commune" list="sc-communes-list" oninput="updateShopCheckoutTotals()" required placeholder="اختر أو اكتب اسم البلدية" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:border-red-600" />
+                <datalist id="sc-communes-list"></datalist>
               </div>
               <div>
                 <label class="block font-bold text-slate-700 mb-1">العنوان التفصيلي:</label>
@@ -437,15 +460,28 @@ function openShopCheckoutModal() {
 function updateShopCheckoutTotals() {
   const wilSel = document.getElementById("sc-wilaya");
   const typeSel = document.getElementById("sc-delivery-type");
+  const communeEl = document.getElementById("sc-commune");
+  const datalist = document.getElementById("sc-communes-list");
   const subEl = document.getElementById("sc-subtotal");
   const feeEl = document.getElementById("sc-delivery-fee");
   const grandEl = document.getElementById("sc-grand-total");
   if (!wilSel || !subEl) return;
 
+  const wilayaName = wilSel.value;
+  if (datalist) {
+    const rate = (shopState.deliveryRates || []).find(r => r.wilayaName === wilayaName);
+    const names = new Set();
+    if (rate) {
+      (rate.communeRates || []).forEach(c => c.name && names.add(c.name.trim()));
+      (rate.communes || "").split(/[،,]/).map(s => s.trim()).filter(Boolean).forEach(n => names.add(n));
+    }
+    datalist.innerHTML = Array.from(names).map(n => `<option value="${n}"></option>`).join('');
+  }
+
   const subtotal = parseFloat(subEl.getAttribute("data-val")) || 0;
-  const opt = wilSel.options[wilSel.selectedIndex];
   const delType = typeSel ? typeSel.value : "home";
-  const fee = opt && opt.value ? (parseFloat(opt.getAttribute(delType === "desk" ? "data-deskfee" : "data-homefee")) || 0) : 0;
+  const communeName = communeEl ? communeEl.value : "";
+  const fee = getShopDeliveryFee(wilayaName, communeName, delType);
 
   if (feeEl) feeEl.innerText = `${fee.toLocaleString()} دج`;
   if (grandEl) grandEl.innerText = `${(subtotal + fee).toLocaleString()} دج`;
@@ -466,9 +502,9 @@ async function handleShopCheckoutSubmit(e) {
     if (resolved.length === 0) throw new Error("السلة فارغة!");
 
     const wilSel = document.getElementById("sc-wilaya");
-    const opt = wilSel.options[wilSel.selectedIndex];
     const delType = document.getElementById("sc-delivery-type").value;
-    const deliveryFee = opt && opt.value ? (parseFloat(opt.getAttribute(delType === "desk" ? "data-deskfee" : "data-homefee")) || 0) : 0;
+    const communeVal = document.getElementById("sc-commune").value.trim();
+    const deliveryFee = getShopDeliveryFee(wilSel.value, communeVal, delType);
 
     const isRepOrder = Boolean(shopState.activeRep);
     const items = resolved.map(it => ({
@@ -611,24 +647,25 @@ function renderShop() {
 
   const cartCount = getShopCartCount();
   const waPhone = (shopState.activeRep && shopState.activeRep.phone) ? shopState.activeRep.phone : (shopState.settings.whatsappPhone || "0550000000");
+  const displayStoreName = getEffectiveShopName();
 
   root.innerHTML = `
     <!-- Storefront Top Header -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
       <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
           <div class="w-10 h-10 rounded-xl bg-white border border-slate-200 overflow-hidden p-0.5 shrink-0">
-            <img src="./assets/logo.jpg" alt="${shopState.settings.storeName}" class="w-full h-full object-contain" />
+            <img src="./assets/logo.jpg" alt="${displayStoreName}" class="w-full h-full object-contain" />
           </div>
-          <div>
-            <h1 class="text-base sm:text-lg font-black text-red-600 leading-tight">${shopState.settings.storeName}</h1>
-            <p class="text-[11px] text-slate-500">
+          <div class="min-w-0">
+            <h1 class="text-base sm:text-lg font-black text-red-600 leading-tight truncate">${displayStoreName}</h1>
+            <p class="text-[11px] text-slate-500 truncate">
               ${shopState.activeRep ? `🌸 بإشراف المندوبة: ${shopState.activeRep.name}` : 'المتجر الإلكتروني الرسمي — الدفع عند الاستلام'}
             </p>
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
           <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200">
             <span>💬 واتساب</span>
           </a>
@@ -645,7 +682,7 @@ function renderShop() {
     <section class="bg-gradient-to-r from-slate-900 via-red-900 to-slate-900 text-white py-6 px-4">
       <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
         <div>
-          <h2 class="text-xl sm:text-2xl font-black">مرحباً بك في متجر ${shopState.settings.storeName} ✨</h2>
+          <h2 class="text-xl sm:text-2xl font-black">مرحباً بك في متجر ${displayStoreName} ✨</h2>
           <p class="text-xs sm:text-sm text-slate-200 mt-1">توصيل سريع إلى كافة الولايات (للمكتب أو لباب المنزل) — الدفع عند الاستلام 💵</p>
         </div>
         <div class="flex items-center gap-2 text-[11px] font-bold flex-wrap justify-center">
@@ -698,8 +735,8 @@ function renderShop() {
             return `
               <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
                 <div>
-                  <div class="relative h-56 bg-slate-100 overflow-hidden">
-                    <img id="shop-img-${p.id}" src="${imgs[0]}" onclick="openShopLightbox('${p.id}')" class="w-full h-full object-cover cursor-pointer" alt="${p.name}" />
+                  <div class="relative h-56 sm:h-60 bg-white border-b border-slate-100 overflow-hidden flex items-center justify-center">
+                    <img id="shop-img-${p.id}" src="${imgs[0]}" onclick="openShopLightbox('${p.id}')" class="w-full h-full object-contain cursor-pointer" alt="${p.name}" />
                     <span class="absolute top-3 right-3 bg-slate-900/75 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg">${p.category || 'عام'}</span>
                     ${imgs.length > 1 ? `<button type="button" onclick="openShopLightbox('${p.id}')" class="absolute top-3 left-3 bg-slate-900/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-lg">🖼️ ${imgs.length} صور</button>` : ''}
                   </div>
@@ -757,7 +794,7 @@ function renderShop() {
     ` : ''}
 
     <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400 mt-8">
-      © ${new Date().getFullYear()} ${shopState.settings.storeName} — جميع الحقوق محفوظة
+      © ${new Date().getFullYear()} ${displayStoreName} — جميع الحقوق محفوظة
     </footer>
   `;
 

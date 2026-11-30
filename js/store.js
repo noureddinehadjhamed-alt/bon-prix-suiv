@@ -17,6 +17,7 @@ class Store {
     this.listeners = [];
     this.cloudStatus = "connecting"; // connecting, synced, offline
     this._isApplyingRemote = false;
+    this._cloudReady = false;
   }
 
   loadRepCatalogLocal() {
@@ -134,7 +135,9 @@ class Store {
         if (remoteData && remoteData.users) {
           this._applyRemoteState(remoteData, true);
         }
+        this._cloudReady = true;
       } else {
+        this._cloudReady = true;
         await this.syncToCloud();
       }
 
@@ -262,6 +265,10 @@ class Store {
 
   async syncToCloud() {
     if (!window.fbSync || !window.fbSync.db) return false;
+    if (!this._cloudReady) {
+      console.warn("Blocked syncToCloud before initial cloud state was loaded to protect existing cloud data.");
+      return false;
+    }
     try {
       const { db, doc, setDoc } = window.fbSync;
       const stateRef = doc(db, "bon_prix_suiv", "main_state");
@@ -529,6 +536,9 @@ class Store {
 
   // Register a new user (requires Store Owner approval before access!)
   registerUser({ name, phone, email = "", password, requestedRole = "rep", wilaya = "الجزائر العاصمة", note = "" }) {
+    if (window.fbSync && window.fbSync.db && !this._cloudReady && this.cloudStatus === "connecting") {
+      throw new Error("⏳ جاري تحميل بيانات السحابة، يرجى الانتظار ثانيتين ثم إعادة المحاولة.");
+    }
     if (!name || !phone || !password) {
       throw new Error("يرجى ملء جميع الحقول المطلوبة (الاسم، الهاتف، وكلمة المرور)");
     }
@@ -619,6 +629,9 @@ class Store {
 
   // Google Sign-In for Sales Reps (المندوبات), Admin (Owner), and Delivery Drivers
   loginWithGoogle({ email, name = "", phone = "", password = "", securityPin = "1234", wilaya = "الجزائر العاصمة", requestedRole = "rep", isOAuthVerified = false }) {
+    if (window.fbSync && window.fbSync.db && !this._cloudReady && this.cloudStatus === "connecting") {
+      throw new Error("⏳ جاري تحميل بيانات السحابة، يرجى الانتظار ثانيتين ثم إعادة المحاولة.");
+    }
     const cleanEmail = (email || "").trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes("@")) {
       throw new Error("يرجى إدخال بريد Google الإلكتروني الصحيح (مثال: name@gmail.com)");
@@ -934,10 +947,13 @@ class Store {
     return this.state.storeSettings;
   }
 
-  updateRepStoreMargin(repId, margin) {
+  updateRepStoreMargin(repId, margin, storeName = undefined) {
     const rep = this.getRepById(repId);
     if (!rep) return false;
     rep.storeMargin = Math.max(0, parseFloat(margin) || 0);
+    if (storeName !== undefined) {
+      rep.storeName = String(storeName).trim();
+    }
     this.saveState();
     return true;
   }
@@ -1051,8 +1067,70 @@ class Store {
       if (r.homeFee === undefined) r.homeFee = parseFloat(r.defaultFee) || 500;
       if (r.deskFee === undefined) r.deskFee = Math.max(150, r.homeFee - 200);
       if (r.defaultFee === undefined) r.defaultFee = r.homeFee;
+      if (!Array.isArray(r.communeRates)) r.communeRates = [];
     });
     return this.state.deliveryRates;
+  }
+
+  getDeliveryFee(wilayaName, communeName = "", deliveryType = "home") {
+    const rate = this.getDeliveryRateForWilaya(wilayaName);
+    if (!rate) return 0;
+    const cleanCommune = (communeName || "").trim().toLowerCase();
+    if (cleanCommune && Array.isArray(rate.communeRates) && rate.communeRates.length > 0) {
+      const cRate = rate.communeRates.find(c => c.name && c.name.trim().toLowerCase() === cleanCommune);
+      if (cRate) {
+        return deliveryType === "desk"
+          ? (parseFloat(cRate.deskFee) || 0)
+          : (parseFloat(cRate.homeFee) || 0);
+      }
+    }
+    return deliveryType === "desk"
+      ? (parseFloat(rate.deskFee) || 0)
+      : (parseFloat(rate.homeFee ?? rate.defaultFee) || 0);
+  }
+
+  addOrUpdateCommuneRate(rateId, { name, homeFee, deskFee, oldName = "" }) {
+    const rate = this.getDeliveryRates().find(r => r.id === rateId);
+    if (!rate) throw new Error("الولاية غير موجودة!");
+    const cleanName = (name || "").trim();
+    if (!cleanName) throw new Error("يرجى إدخال اسم البلدية!");
+    const hFee = parseFloat(homeFee);
+    const dFee = parseFloat(deskFee);
+    if (isNaN(hFee) || hFee < 0 || isNaN(dFee) || dFee < 0) {
+      throw new Error("يرجى إدخال أسعار توصيل صالحة!");
+    }
+    if (!Array.isArray(rate.communeRates)) rate.communeRates = [];
+
+    const lookupName = (oldName || cleanName).trim().toLowerCase();
+    const existingIdx = rate.communeRates.findIndex(c => c.name && c.name.trim().toLowerCase() === lookupName);
+    const entry = { name: cleanName, homeFee: hFee, deskFee: dFee };
+    if (existingIdx >= 0) {
+      rate.communeRates[existingIdx] = entry;
+    } else {
+      rate.communeRates.push(entry);
+    }
+
+    // Keep communes text string synced with added communes
+    const currentList = (rate.communes || "").split(/[،,]/).map(s => s.trim()).filter(Boolean);
+    if (oldName && oldName.trim() !== cleanName) {
+      const oldIdx = currentList.findIndex(s => s.toLowerCase() === oldName.trim().toLowerCase());
+      if (oldIdx >= 0) currentList[oldIdx] = cleanName;
+    }
+    if (!currentList.some(s => s.toLowerCase() === cleanName.toLowerCase())) {
+      currentList.push(cleanName);
+    }
+    rate.communes = currentList.join("، ");
+    this.saveState();
+    return entry;
+  }
+
+  deleteCommuneRate(rateId, communeName) {
+    const rate = this.getDeliveryRates().find(r => r.id === rateId);
+    if (!rate || !Array.isArray(rate.communeRates)) return false;
+    const target = (communeName || "").trim().toLowerCase();
+    rate.communeRates = rate.communeRates.filter(c => !c.name || c.name.trim().toLowerCase() !== target);
+    this.saveState();
+    return true;
   }
 
   getDeliveryRateForWilaya(wilayaName) {
