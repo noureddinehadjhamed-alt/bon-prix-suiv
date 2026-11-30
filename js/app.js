@@ -333,8 +333,8 @@ function renderApp() {
     <!-- Top Header with User Info & Logout -->
     ${renderHeader(currentUser)}
 
-    <!-- Main Container (Strictly isolated by role) -->
-    <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 pb-24 md:pb-8">
+    <!-- Main Container (Strictly isolated by role & locked to mobile screen width) -->
+    <main class="w-full max-w-7xl min-w-0 mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 pb-24 md:pb-8 overflow-x-hidden">
       ${renderRoleView(currentUser)}
     </main>
 
@@ -961,43 +961,43 @@ function renderAdminView(currentUser) {
     <div class="animate-fade-in">
       
       <!-- Admin Top Alert / Notification Banner -->
-      <div class="mb-5 bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-4 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">👑</div>
-          <div>
-            <h2 class="text-sm sm:text-base font-bold text-white">لوحة صاحب المتجر (المسير العام للتطبيق)</h2>
-            <p class="text-xs text-slate-300">إدارة المخزون، تحديد الأسعار المرجعية وأسعار التوصيل، وقبول طلبات تسجيل المندوبات وعمال التوصيل.</p>
+      <div class="mb-5 bg-gradient-to-r from-slate-900 to-slate-800 rounded-2xl p-3.5 sm:p-4 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full max-w-full overflow-hidden">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">👑</div>
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-base font-bold text-white leading-snug">لوحة صاحب المتجر (المسير العام للتطبيق)</h2>
+            <p class="text-[11px] sm:text-xs text-slate-300 leading-relaxed">إدارة المخزون، تحديد الأسعار المرجعية وأسعار التوصيل، وقبول طلبات تسجيل المندوبات وعمال التوصيل.</p>
           </div>
         </div>
         
-        <div class="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+        <div class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto sm:flex-wrap">
           <!-- Direct Switch to Storefront -->
-          <a href="./shop.html" class="bg-white hover:bg-slate-100 text-slate-900 text-xs font-extrabold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition-all">
+          <a href="./shop.html" class="bg-white hover:bg-slate-100 text-slate-900 text-[11px] sm:text-xs font-extrabold px-2.5 sm:px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all text-center">
             <span>🛍️</span>
             <span>فتح المتجر</span>
           </a>
 
           <!-- Storefront & Ad Pixel Settings Button -->
-          <button onclick="openStorefrontSettingsModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition-all">
+          <button onclick="openStorefrontSettingsModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all text-center">
             <span>🌐</span>
-            <span>إعدادات المتجر والتمويل</span>
+            <span>إعدادات المتجر</span>
           </button>
 
           <!-- Add Store Owner Direct Order Button (Requirement 3: طلبات صاحب المتجر) -->
-          <button onclick="openAdminOrderModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition-all">
-            <i data-lucide="shopping-cart" class="w-4 h-4"></i>
-            <span>+ حجز طلبية صاحب المتجر</span>
+          <button onclick="openAdminOrderModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all text-center">
+            <i data-lucide="shopping-cart" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>+ حجز طلبية</span>
           </button>
 
           <!-- Add Product Button -->
-          <button onclick="openAddProductModal()" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition-all">
-            <i data-lucide="plus-circle" class="w-4 h-4"></i>
-            <span>+ إضافة منتج للمخزون</span>
+          <button onclick="openAddProductModal()" class="bg-red-600 hover:bg-red-700 text-white text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all text-center">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>+ إضافة منتج</span>
           </button>
 
           <!-- Pending Users Alert Button -->
           ${pendingUsers.length > 0 ? `
-            <button onclick="switchTab('users')" class="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center gap-1.5 shadow pulse-badge">
+            <button onclick="switchTab('users')" class="col-span-2 sm:col-span-1 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow pulse-badge">
               <span>🔔</span>
               <span>${pendingUsers.length} طلب تسجيل بانتظار موافقتك!</span>
             </button>
@@ -1162,12 +1162,44 @@ function renderAdminUsersTab() {
 
       <!-- SECTION 2: ACTIVE USERS LIST -->
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="p-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
           <h4 class="font-bold text-slate-900 text-sm">قائمة المندوبات وعمال التوصيل المقبولين (${activeUsers.length})</h4>
           <span class="text-xs text-emerald-700 font-bold bg-emerald-50 px-2.5 py-1 rounded-lg">🛡️ درجة الأمان: عالية (تحقق مزدوج + عزل صلاحيات)</span>
         </div>
 
-        <div class="overflow-x-auto">
+        <!-- Mobile Cards View for Active Users (No horizontal scroll) -->
+        <div class="md:hidden divide-y divide-slate-100">
+          ${activeUsers.length === 0 ? `
+            <div class="p-6 text-center text-slate-400 text-xs">لا يوجد مستخدمون مفعلون حالياً.</div>
+          ` : activeUsers.map(u => `
+            <div class="p-3.5 space-y-2 text-xs">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-slate-900">${u.name}</div>
+                  <div class="font-mono text-[11px] text-slate-600">${u.phone}</div>
+                  ${u.email ? `<div class="font-mono text-[10px] text-blue-600 break-all">📧 ${u.email}</div>` : ''}
+                </div>
+                <span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                  u.role === 'rep' ? 'bg-pink-100 text-pink-800' : 'bg-emerald-100 text-emerald-800'
+                }">
+                  ${u.role === 'rep' ? '🌸 مندوبة' : '🚚 توصيل'}
+                </span>
+              </div>
+              <div class="flex items-center justify-end gap-2 pt-1">
+                <button onclick="openAdminResetPasswordModal('${u.id}')" class="px-2.5 py-1.5 bg-blue-50 text-blue-700 rounded-lg font-bold text-[11px] flex items-center gap-1">
+                  <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                  <span>كلمة السر</span>
+                </button>
+                <button onclick="confirmDeleteUser('${u.id}')" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white rounded-lg font-bold text-[11px] flex items-center gap-1">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  <span>حذف الحساب</span>
+                </button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="hidden md:block overflow-x-auto">
           <table class="w-full text-right text-xs">
             <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
               <tr>
@@ -1830,8 +1862,51 @@ function renderAdminDeliveryRates() {
         <span class="text-xs font-bold text-slate-500 whitespace-nowrap">${filtered.length} ولاية مسجلة</span>
       </div>
 
-      <!-- Table of Delivery Rates -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- Mobile Cards View for Delivery Rates (Complete info, no horizontal scroll) -->
+      <div class="md:hidden space-y-3">
+        ${filtered.length === 0 ? `
+          <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-xs">لا توجد نتائج مطابقة لبحثك.</div>
+        ` : filtered.map(r => `
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-black text-slate-500 bg-slate-100 px-2 py-0.5 rounded-lg">${r.wilayaCode || '-'}</span>
+                <span class="font-extrabold text-slate-900 text-sm">${r.wilayaName}</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <button onclick="openEditDeliveryRateModal('${r.id}')" title="تعديل" class="p-1.5 bg-slate-100 text-slate-600 hover:text-red-600 rounded-lg"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
+                <button onclick="confirmDeleteDeliveryRate('${r.id}')" title="حذف" class="p-1.5 bg-red-50 text-red-500 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-center">
+              <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
+                <span class="block text-[10px] text-emerald-700 font-bold">سعر المكتب 🏢</span>
+                <span class="font-black text-emerald-800">${(r.deskFee ?? Math.max(150, r.defaultFee - 200)).toLocaleString()} دج</span>
+              </div>
+              <div class="bg-blue-50 border border-blue-200 rounded-xl p-2">
+                <span class="block text-[10px] text-blue-700 font-bold">سعر المنزل 🏠</span>
+                <span class="font-black text-blue-800">${(r.homeFee ?? r.defaultFee).toLocaleString()} دج</span>
+              </div>
+            </div>
+            <div class="text-[11px] text-slate-500 leading-relaxed">${r.communes}</div>
+            ${Array.isArray(r.communeRates) && r.communeRates.length > 0 ? `
+              <div class="flex flex-wrap gap-1">
+                ${r.communeRates.map(c => `
+                  <span class="inline-flex items-center gap-1 text-[10px] bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-lg font-bold">
+                    📍 ${c.name}: مكتب ${Number(c.deskFee).toLocaleString()} | منزل ${Number(c.homeFee).toLocaleString()} دج
+                  </span>
+                `).join('')}
+              </div>
+            ` : ''}
+            <button onclick="openManageCommunesModal('${r.id}')" class="w-full py-2 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl font-extrabold text-xs transition-colors">
+              🏘️ إدارة البلديات وتعديل أسعارها
+            </button>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Desktop Table of Delivery Rates -->
+      <div class="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-right text-xs">
             <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
@@ -1930,8 +2005,116 @@ function renderAdminOrders() {
         </div>
       </div>
 
-      <!-- Orders List Table -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- Mobile Complete Order Cards (100% of details visible without horizontal scroll) -->
+      <div class="md:hidden space-y-3">
+        ${filtered.length === 0 ? `
+          <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-xs">
+            لا توجد طلبيات مطابقة للبحث أو الفلتر.
+          </div>
+        ` : filtered.map(o => {
+          const totalCharged = o.totalCustomerAmount || ((o.sellingPrice * o.quantity) + (o.chargedDeliveryFee || 0));
+          return `
+          <div class="bg-white rounded-2xl border ${o.driverInquiryOpen ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200'} p-3.5 shadow-sm space-y-2.5 text-xs">
+            <!-- Header: Order ID, Date & Status -->
+            <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+              <div>
+                <span class="font-mono font-black text-slate-900 text-xs block">${o.id}</span>
+                <span class="text-[10px] text-slate-400">${o.date}</span>
+              </div>
+              <div class="text-left">${renderStatusBadge(o.status, o.driverInquiryOpen)}</div>
+            </div>
+
+            <!-- Source & Stock -->
+            <div class="flex items-center justify-between gap-2 flex-wrap bg-slate-50 px-2.5 py-1.5 rounded-xl">
+              <span class="font-bold text-[11px]">
+                ${o.repId === 'OWNER' || o.orderSource === 'owner'
+                  ? `<span class="text-blue-700">👑 صاحب المتجر</span>`
+                  : `<span class="text-pink-700">🌸 ${o.repName}</span>`}
+              </span>
+              <span class="text-[10px] font-bold ${o.stockDeducted ? 'text-emerald-600' : 'text-amber-600'}">
+                ${o.stockDeducted ? '✔ خُصمت من المخزون' : '⏳ محجوزة (لم تُخصم بعد)'}
+              </span>
+            </div>
+
+            <!-- Customer & Location -->
+            <div class="space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-slate-900">👤 ${o.customerName}</span>
+                <a href="tel:${o.customerPhone}" class="font-mono font-bold text-blue-600 underline">${o.customerPhone}</a>
+              </div>
+              <div class="text-[11px] text-blue-700 font-semibold">
+                📍 ${o.wilaya || ''}${o.commune ? ' - ' + o.commune : ''} (${o.deliveryType === 'desk' ? '🏢 للمكتب' : '🏠 لباب المنزل'})
+              </div>
+              ${o.address ? `<div class="text-[11px] text-slate-500">${o.address}</div>` : ''}
+            </div>
+
+            <!-- Product(s) -->
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+              <div class="font-bold text-slate-900">📦 ${o.productName}</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">الكمية الإجمالية: <strong>${o.quantity}</strong></div>
+            </div>
+
+            <!-- Financials Grid -->
+            <div class="grid grid-cols-3 gap-1.5 text-center">
+              <div class="bg-slate-900 text-white rounded-xl p-2">
+                <span class="block text-[9px] text-slate-300">المجموع للتحصيل</span>
+                <span class="font-black text-xs">${totalCharged.toLocaleString()} دج</span>
+              </div>
+              <div class="bg-blue-50 border border-blue-200 rounded-xl p-2">
+                <span class="block text-[9px] text-blue-700 font-bold">ربحك الصافي</span>
+                <span class="font-black text-xs text-blue-800">+${(o.ownerProfit || 0).toLocaleString()} دج</span>
+              </div>
+              <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
+                <span class="block text-[9px] text-emerald-700 font-bold">ربح المندوبة</span>
+                <span class="font-black text-xs text-emerald-800">+${(o.repProfit || 0).toLocaleString()} دج</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] text-slate-500 px-1">
+              <span>التوصيل: <strong>${(o.chargedDeliveryFee || 0).toLocaleString()} دج</strong></span>
+              ${o.deliverySubsidy > 0 ? `<span class="text-rose-600 font-bold">تخفيض توصيل: -${o.deliverySubsidy} دج</span>` : ''}
+            </div>
+
+            ${o.driverNotes ? `
+              <div class="text-[11px] p-2 rounded-xl ${o.driverInquiryOpen ? 'bg-amber-100 text-amber-900 font-semibold' : 'bg-slate-100 text-slate-600'}">
+                🚚 ${o.driverNotes}
+              </div>
+            ` : ''}
+
+            <!-- Action Buttons -->
+            <div class="pt-2 border-t border-slate-100 flex items-center gap-1.5 flex-wrap">
+              ${o.driverInquiryOpen ? `
+                <button onclick="openResolveInquiryModal('${o.id}')" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold">حل الاستفسار</button>
+              ` : ''}
+              ${o.status === 'out_for_delivery' ? `
+                <button onclick="adminMarkDelivered('${o.id}')" class="flex-1 py-1.5 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1">
+                  <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
+                  <span>تأكيد التسليم</span>
+                </button>
+              ` : ''}
+              <button onclick="openEditOrderModal('${o.id}')" class="py-1.5 px-2.5 bg-blue-50 text-blue-700 rounded-lg text-[11px] font-bold flex items-center gap-1">
+                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                <span>تعديل</span>
+              </button>
+              ${(o.status === 'out_for_delivery' || o.status === 'delivered') ? `
+                <button onclick="adminMarkReturned('${o.id}')" class="py-1.5 px-2.5 bg-amber-50 text-amber-700 rounded-lg text-[11px] font-bold flex items-center gap-1">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>إرجاع</span>
+                </button>
+              ` : ''}
+              <button onclick="printOrderReceipt('${o.id}')" class="p-1.5 bg-slate-100 text-slate-600 rounded-lg" title="طباعة وصل">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+              </button>
+              <button onclick="confirmDeleteOrder('${o.id}')" class="p-1.5 bg-red-50 text-red-600 rounded-lg" title="حذف الطلبية">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Desktop Orders List Table -->
+      <div class="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-right text-xs">
             <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
