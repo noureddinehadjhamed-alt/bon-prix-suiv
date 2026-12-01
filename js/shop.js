@@ -17,7 +17,9 @@ const shopState = {
   categoryFilter: "all",
   cart: [], // [{ productId, quantity }]
   lastOrder: null,
-  pixelsLoaded: false
+  pixelsLoaded: false,
+  bannerIndex: 0,
+  bannerTimer: null
 };
 
 function getUrlRepParam() {
@@ -194,6 +196,112 @@ function getEffectiveShopName() {
     return shopState.activeRep.storeName.trim();
   }
   return (shopState.settings && shopState.settings.storeName) || "Bon Prix Suiv";
+}
+
+function getEffectiveShopLogo() {
+  if (shopState.activeRep && shopState.activeRep.storeLogo && shopState.activeRep.storeLogo.trim()) {
+    return shopState.activeRep.storeLogo.trim();
+  }
+  if (shopState.settings && shopState.settings.logoUrl && shopState.settings.logoUrl.trim()) {
+    return shopState.settings.logoUrl.trim();
+  }
+  return "./assets/logo.jpg";
+}
+
+function getEffectiveShopProfile() {
+  const s = shopState.settings || {};
+  const r = shopState.activeRep;
+  if (r) {
+    return {
+      storeName: getEffectiveShopName(),
+      logo: getEffectiveShopLogo(),
+      aboutText: (r.storeAbout && r.storeAbout.trim())
+        ? r.storeAbout.trim()
+        : (s.aboutText || "متجر إلكتروني يوفر لكم أجود المنتجات مع خدمة توصيل سريعة والدفع عند الاستلام."),
+      phone: (r.storePhone && r.storePhone.trim()) ? r.storePhone.trim() : (r.phone || s.contactPhone || s.whatsappPhone || ""),
+      facebookUrl: (r.facebookUrl || "").trim(),
+      instagramUrl: (r.instagramUrl || "").trim(),
+      tiktokUrl: (r.tiktokUrl || "").trim()
+    };
+  }
+  return {
+    storeName: getEffectiveShopName(),
+    logo: getEffectiveShopLogo(),
+    aboutText: (s.aboutText && s.aboutText.trim())
+      ? s.aboutText.trim()
+      : "متجر إلكتروني متخصص في توفير أفضل المنتجات بجودة عالية وتوصيل سريع إلى كافة ولايات الوطن مع الدفع عند الاستلام.",
+    phone: (s.contactPhone || s.whatsappPhone || "0550000000").trim(),
+    facebookUrl: (s.facebookUrl || "").trim(),
+    instagramUrl: (s.instagramUrl || "").trim(),
+    tiktokUrl: (s.tiktokUrl || "").trim()
+  };
+}
+
+function getShopVisibleProducts() {
+  return shopState.products.filter(p => p.unlimitedStock || getShopAvailableStock(p) > 0);
+}
+
+function startShopBannerAutoplay() {
+  if (shopState.bannerTimer) {
+    clearInterval(shopState.bannerTimer);
+    shopState.bannerTimer = null;
+  }
+  const items = getShopVisibleProducts();
+  if (items.length <= 1) return;
+  shopState.bannerTimer = setInterval(() => {
+    const list = getShopVisibleProducts();
+    if (list.length <= 1) return;
+    shopState.bannerIndex = (shopState.bannerIndex + 1) % list.length;
+    updateShopBannerSlideDom();
+  }, 3500);
+}
+
+function goToShopBannerSlide(idx) {
+  const list = getShopVisibleProducts();
+  if (list.length === 0) return;
+  shopState.bannerIndex = ((idx % list.length) + list.length) % list.length;
+  updateShopBannerSlideDom();
+  startShopBannerAutoplay();
+}
+
+function stepShopBannerSlide(delta) {
+  goToShopBannerSlide(shopState.bannerIndex + delta);
+}
+
+function updateShopBannerSlideDom() {
+  const list = getShopVisibleProducts();
+  if (list.length === 0) return;
+  const idx = shopState.bannerIndex % list.length;
+  const p = list[idx];
+  const imgs = getShopProductImages(p);
+  const price = getShopProductPrice(p);
+
+  const imgEl = document.getElementById("shop-banner-img");
+  const catEl = document.getElementById("shop-banner-cat");
+  const nameEl = document.getElementById("shop-banner-name");
+  const priceEl = document.getElementById("shop-banner-price");
+  const buyBtn = document.getElementById("shop-banner-buy-btn");
+  const viewBtn = document.getElementById("shop-banner-view-btn");
+  const dotsEl = document.getElementById("shop-banner-dots");
+
+  if (imgEl) {
+    imgEl.style.opacity = "0.25";
+    setTimeout(() => {
+      imgEl.src = imgs[0] || p.image;
+      imgEl.alt = p.name;
+      imgEl.style.opacity = "1";
+    }, 150);
+  }
+  if (catEl) catEl.innerText = p.category || "منتج مميز";
+  if (nameEl) nameEl.innerText = p.name;
+  if (priceEl) priceEl.innerText = `${price.toLocaleString()} دج`;
+  if (buyBtn) buyBtn.setAttribute("onclick", `shopAddToCart('${p.id}', true)`);
+  if (viewBtn) viewBtn.setAttribute("onclick", `openShopLightbox('${p.id}')`);
+  if (dotsEl) {
+    dotsEl.innerHTML = list.map((_, i) => `
+      <button type="button" onclick="goToShopBannerSlide(${i})" aria-label="منتج ${i + 1}" class="h-2 rounded-full transition-all ${i === idx ? 'w-6 bg-red-600' : 'w-2 bg-slate-300 hover:bg-slate-400'}"></button>
+    `).join('');
+  }
 }
 
 function getShopDeliveryFee(wilayaName, communeName = "", delType = "home") {
@@ -646,16 +754,21 @@ function renderShop() {
   });
 
   const cartCount = getShopCartCount();
-  const waPhone = (shopState.activeRep && shopState.activeRep.phone) ? shopState.activeRep.phone : (shopState.settings.whatsappPhone || "0550000000");
-  const displayStoreName = getEffectiveShopName();
+  const profile = getEffectiveShopProfile();
+  const waPhone = profile.phone || "0550000000";
+  const displayStoreName = profile.storeName;
+  const displayLogo = profile.logo;
+  const bannerProduct = visibleProducts.length > 0 ? visibleProducts[shopState.bannerIndex % visibleProducts.length] : null;
+  const bannerImgs = bannerProduct ? getShopProductImages(bannerProduct) : [];
+  const bannerPrice = bannerProduct ? getShopProductPrice(bannerProduct) : 0;
 
   root.innerHTML = `
-    <!-- Storefront Top Header -->
+    <!-- Storefront Top Header (Name & Logo) -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
       <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-10 h-10 rounded-xl bg-white border border-slate-200 overflow-hidden p-0.5 shrink-0">
-            <img src="./assets/logo.jpg" alt="${displayStoreName}" class="w-full h-full object-contain" />
+          <div class="w-11 h-11 rounded-xl bg-white border border-slate-200 overflow-hidden p-0.5 shrink-0 flex items-center justify-center">
+            <img src="${displayLogo}" alt="${displayStoreName}" class="w-full h-full object-contain" />
           </div>
           <div class="min-w-0">
             <h1 class="text-base sm:text-lg font-black text-red-600 leading-tight truncate">${displayStoreName}</h1>
@@ -678,20 +791,80 @@ function renderShop() {
       </div>
     </header>
 
-    <!-- Trust Hero Banner -->
-    <section class="bg-gradient-to-r from-slate-900 via-red-900 to-slate-900 text-white py-6 px-4">
-      <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
-        <div>
-          <h2 class="text-xl sm:text-2xl font-black">مرحباً بك في متجر ${displayStoreName} ✨</h2>
-          <p class="text-xs sm:text-sm text-slate-200 mt-1">توصيل سريع إلى كافة الولايات (للمكتب أو لباب المنزل) — الدفع عند الاستلام 💵</p>
+    <!-- Animated Product Showcase Banner (شريط إعلاني متحرك لمنتجات المتجر واحدة تلو الأخرى) -->
+    ${bannerProduct ? `
+      <section class="bg-gradient-to-br from-slate-900 via-red-950 to-slate-900 text-white py-4 sm:py-5 px-4 border-b border-slate-800">
+        <div class="max-w-6xl mx-auto">
+          <div class="relative bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-3.5 sm:p-5 flex flex-col sm:flex-row items-center gap-4 shadow-xl overflow-hidden">
+            <!-- Product Image Stage -->
+            <div class="relative w-full sm:w-56 h-48 sm:h-44 bg-white rounded-2xl overflow-hidden shrink-0 flex items-center justify-center p-1.5 shadow-md">
+              <img
+                id="shop-banner-img"
+                src="${bannerImgs[0] || bannerProduct.image}"
+                alt="${bannerProduct.name}"
+                onclick="openShopLightbox('${bannerProduct.id}')"
+                class="w-full h-full object-contain cursor-pointer transition-opacity duration-300"
+              />
+              <span id="shop-banner-cat" class="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-lg shadow">
+                ${bannerProduct.category || 'منتج مميز'}
+              </span>
+            </div>
+
+            <!-- Product Info & CTA -->
+            <div class="flex-1 text-center sm:text-right space-y-2 min-w-0 w-full">
+              <div class="inline-flex items-center gap-1.5 bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+                <span>✨</span>
+                <span>عروض ${displayStoreName} — الدفع عند الاستلام</span>
+              </div>
+              <h2 id="shop-banner-name" class="text-base sm:text-xl font-black text-white leading-snug line-clamp-2">${bannerProduct.name}</h2>
+              <div class="flex items-center justify-center sm:justify-start gap-3 flex-wrap pt-1">
+                <span id="shop-banner-price" class="text-xl sm:text-2xl font-black text-amber-300">${bannerPrice.toLocaleString()} دج</span>
+                <span class="text-[11px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-0.5 rounded-full font-bold">🚚 توصيل سريع لـ 58 ولاية</span>
+              </div>
+              <div class="flex items-center justify-center sm:justify-start gap-2 pt-1.5">
+                <button id="shop-banner-buy-btn" type="button" onclick="shopAddToCart('${bannerProduct.id}', true)" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-md transition-all">
+                  ⚡ اطلب الآن
+                </button>
+                <button id="shop-banner-view-btn" type="button" onclick="openShopLightbox('${bannerProduct.id}')" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all">
+                  🖼️ عرض الصور
+                </button>
+              </div>
+            </div>
+
+            <!-- Next / Prev Controls -->
+            ${visibleProducts.length > 1 ? `
+              <div class="flex sm:flex-col items-center gap-2 shrink-0">
+                <button type="button" onclick="stepShopBannerSlide(-1)" title="السابق" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center">‹</button>
+                <button type="button" onclick="stepShopBannerSlide(1)" title="التالي" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center">›</button>
+              </div>
+            ` : ''}
+          </div>
+
+          ${visibleProducts.length > 1 ? `
+            <div id="shop-banner-dots" class="flex items-center justify-center gap-1.5 mt-3">
+              ${visibleProducts.map((_, i) => `
+                <button type="button" onclick="goToShopBannerSlide(${i})" aria-label="منتج ${i + 1}" class="h-2 rounded-full transition-all ${i === (shopState.bannerIndex % visibleProducts.length) ? 'w-6 bg-red-500' : 'w-2 bg-white/30 hover:bg-white/60'}"></button>
+              `).join('')}
+            </div>
+          ` : ''}
         </div>
-        <div class="flex items-center gap-2 text-[11px] font-bold flex-wrap justify-center">
-          <span class="bg-white/15 px-3 py-1.5 rounded-full">🚚 توصيل سريع</span>
-          <span class="bg-white/15 px-3 py-1.5 rounded-full">💵 الدفع عند الاستلام</span>
-          <span class="bg-white/15 px-3 py-1.5 rounded-full">✅ جودة مضمونة</span>
+      </section>
+    ` : `
+      <!-- Fallback Trust Banner when no products yet -->
+      <section class="bg-gradient-to-r from-slate-900 via-red-900 to-slate-900 text-white py-6 px-4">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-black">مرحباً بك في متجر ${displayStoreName} ✨</h2>
+            <p class="text-xs sm:text-sm text-slate-200 mt-1">توصيل سريع إلى كافة الولايات (للمكتب أو لباب المنزل) — الدفع عند الاستلام 💵</p>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-bold flex-wrap justify-center">
+            <span class="bg-white/15 px-3 py-1.5 rounded-full">🚚 توصيل سريع</span>
+            <span class="bg-white/15 px-3 py-1.5 rounded-full">💵 الدفع عند الاستلام</span>
+            <span class="bg-white/15 px-3 py-1.5 rounded-full">✅ جودة مضمونة</span>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    `}
 
     <!-- Main Catalog -->
     <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1 space-y-5">
@@ -793,10 +966,77 @@ function renderShop() {
       </div>
     ` : ''}
 
-    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400 mt-8">
-      © ${new Date().getFullYear()} ${displayStoreName} — جميع الحقوق محفوظة
+    <!-- Rich Store Footer (من نحن، رقم الهاتف، وصفحات التواصل الاجتماعي) -->
+    <footer class="bg-slate-900 text-slate-200 border-t border-slate-800 mt-10">
+      <div class="max-w-6xl mx-auto px-4 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+        <!-- About Us -->
+        <div class="space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            <div class="w-11 h-11 rounded-xl bg-white p-1 overflow-hidden shrink-0 flex items-center justify-center">
+              <img src="${displayLogo}" alt="${displayStoreName}" class="w-full h-full object-contain" />
+            </div>
+            <div>
+              <h3 class="text-sm font-black text-white">${displayStoreName}</h3>
+              ${shopState.activeRep ? `<span class="text-[11px] text-pink-300 font-bold">🌸 بإشراف المندوبة: ${shopState.activeRep.name}</span>` : `<span class="text-[11px] text-slate-400">المتجر الإلكتروني الرسمي</span>`}
+            </div>
+          </div>
+          <div>
+            <h4 class="font-bold text-white mb-1">من نحن:</h4>
+            <p class="text-slate-300 leading-relaxed whitespace-pre-line">${profile.aboutText}</p>
+          </div>
+        </div>
+
+        <!-- Contact Phone & WhatsApp -->
+        <div class="space-y-2.5">
+          <h4 class="text-sm font-black text-white">📞 تواصل معنا</h4>
+          ${profile.phone ? `
+            <div class="space-y-2">
+              <a href="tel:${profile.phone}" class="flex items-center gap-2 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-mono font-bold transition-colors">
+                <span>📱</span>
+                <span>${profile.phone}</span>
+              </a>
+              <a href="https://wa.me/213${profile.phone.replace(/^0/, '')}" target="_blank" class="flex items-center justify-center gap-2 p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors">
+                <span>💬 مراسلتنا عبر واتساب</span>
+              </a>
+            </div>
+          ` : `<p class="text-slate-400">خدمة الزبائن متوفرة على مدار الأسبوع.</p>`}
+        </div>
+
+        <!-- Social Media Links -->
+        <div class="space-y-2.5">
+          <h4 class="text-sm font-black text-white">🌐 تابعنا على صفحاتنا</h4>
+          <div class="flex flex-col gap-2">
+            ${profile.facebookUrl ? `
+              <a href="${profile.facebookUrl}" target="_blank" rel="noopener" class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition-colors">
+                <span>📘</span>
+                <span>صفحتنا على الفايسبوك (Facebook)</span>
+              </a>
+            ` : ''}
+            ${profile.instagramUrl ? `
+              <a href="${profile.instagramUrl}" target="_blank" rel="noopener" class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-700 hover:to-purple-700 text-white font-bold transition-colors">
+                <span>📸</span>
+                <span>صفحتنا على الانستغرام (Instagram)</span>
+              </a>
+            ` : ''}
+            ${profile.tiktokUrl ? `
+              <a href="${profile.tiktokUrl}" target="_blank" rel="noopener" class="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold transition-colors">
+                <span>🎵</span>
+                <span>صفحتنا على التيكتوك (TikTok)</span>
+              </a>
+            ` : ''}
+            ${(!profile.facebookUrl && !profile.instagramUrl && !profile.tiktokUrl) ? `
+              <p class="text-slate-400 text-[11px]">يمكن إضافة روابط الفايسبوك والانستغرام والتيكتوك من إعدادات المتجر.</p>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="border-t border-slate-800 py-3.5 text-center text-[11px] text-slate-400">
+        © ${new Date().getFullYear()} ${displayStoreName} — جميع الحقوق محفوظة
+      </div>
     </footer>
   `;
 
   if (window.lucide) window.lucide.createIcons();
+  startShopBannerAutoplay();
 }

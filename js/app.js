@@ -5013,15 +5013,57 @@ function copyTextToClipboard(text, successMsg = "تم نسخ الرابط بنج
   }
 }
 
+function handleStoreLogoUpload(event, hiddenInputId, previewImgId) {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 256;
+      let w = img.width;
+      let h = img.height;
+      if (w > maxDim || h > maxDim) {
+        if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+        else { w = Math.round((w * maxDim) / h); h = maxDim; }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      const hid = document.getElementById(hiddenInputId);
+      const prev = document.getElementById(previewImgId);
+      if (hid) hid.value = dataUrl;
+      if (prev) prev.src = dataUrl;
+      showToast("تم تحميل صورة اللوقو بنجاح 🖼️ (اضغط حفظ لتأكيدها)");
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function resetStoreLogoField(hiddenInputId, previewImgId, fallbackSrc = "./assets/logo.jpg") {
+  const hid = document.getElementById(hiddenInputId);
+  const prev = document.getElementById(previewImgId);
+  if (hid) hid.value = "";
+  if (prev) prev.src = fallbackSrc;
+  showToast("تمت استعادة اللوقو الافتراضي (اضغط حفظ لتأكيد التغيير)");
+}
+
 function openStorefrontSettingsModal() {
   const settings = window.store.getStoreSettings();
   const shopUrl = getBaseStorefrontUrl();
+  const logoPreview = settings.logoUrl || "./assets/logo.jpg";
   const modal = document.getElementById("modal-container");
   modal.innerHTML = `
     <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-3">
       <div class="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl animate-fade-in max-h-[92vh] overflow-y-auto space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-          <h3 class="text-sm font-black text-slate-900">🌐 المتجر الإلكتروني وإعدادات التمويل (Pixel)</h3>
+          <h3 class="text-sm font-black text-slate-900">🌐 المتجر الإلكتروني وإعدادات الهوية والتمويل</h3>
           <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
         </div>
 
@@ -5036,15 +5078,56 @@ function openStorefrontSettingsModal() {
           </a>
         </div>
 
-        <form onsubmit="handleSaveStoreSettings(event)" class="space-y-3 text-xs">
-          <div class="grid grid-cols-2 gap-2">
+        <form onsubmit="handleSaveStoreSettings(event)" class="space-y-3.5 text-xs">
+          <!-- Store Logo Upload -->
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-3">
+            <div class="w-16 h-16 rounded-2xl bg-white border border-slate-200 overflow-hidden p-1 shrink-0 flex items-center justify-center">
+              <img id="st-logo-preview" src="${logoPreview}" class="w-full h-full object-contain" alt="لوقو المتجر" />
+            </div>
+            <div class="flex-1 space-y-1.5">
+              <span class="font-bold text-slate-800 block">🖼️ صورة اللوقو الخاص بمتجرك:</span>
+              <input type="hidden" id="st-logo-url" value="${(settings.logoUrl || '').replace(/"/g, '&quot;')}" />
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <label class="cursor-pointer px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-[11px]">
+                  📷 تغيير اللوقو
+                  <input type="file" accept="image/*" class="hidden" onchange="handleStoreLogoUpload(event, 'st-logo-url', 'st-logo-preview')" />
+                </label>
+                ${settings.logoUrl ? `
+                  <button type="button" onclick="resetStoreLogoField('st-logo-url', 'st-logo-preview')" class="px-2.5 py-1.5 bg-white border border-slate-200 text-slate-600 hover:text-red-600 rounded-xl font-bold text-[11px]">استعادة الافتراضي</button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="block font-bold text-slate-700 mb-1">اسم المتجر المعروض للزبائن:</label>
-              <input type="text" id="st-name" value="${settings.storeName || 'Bon Prix Suiv'}" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-bold" />
+              <input type="text" id="st-name" value="${(settings.storeName || 'Bon Prix Suiv').replace(/"/g, '&quot;')}" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-bold" />
             </div>
             <div>
-              <label class="block font-bold text-slate-700 mb-1">رقم واتساب خدمة الزبائن:</label>
-              <input type="tel" id="st-whatsapp" value="${settings.whatsappPhone || ''}" placeholder="0550000000" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono" />
+              <label class="block font-bold text-slate-700 mb-1">رقم الهاتف / واتساب للزبائن:</label>
+              <input type="tel" id="st-whatsapp" value="${(settings.contactPhone || settings.whatsappPhone || '').replace(/"/g, '&quot;')}" placeholder="0550000000" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono" />
+            </div>
+          </div>
+
+          <!-- Footer About & Social Links -->
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
+            <span class="font-bold text-slate-900 block">📋 معلومات أسفل صفحة المتجر (من نحن وصفحات التواصل):</span>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">من نحن:</label>
+              <textarea id="st-about" rows="2" placeholder="اكتب نبذة مختصرة عن متجرك..." class="w-full bg-white border border-slate-200 rounded-xl p-2 outline-none focus:border-slate-900">${settings.aboutText || ''}</textarea>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة الفايسبوك (Facebook):</label>
+              <input type="url" id="st-facebook" value="${(settings.facebookUrl || '').replace(/"/g, '&quot;')}" placeholder="https://facebook.com/..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة الانستغرام (Instagram):</label>
+              <input type="url" id="st-instagram" value="${(settings.instagramUrl || '').replace(/"/g, '&quot;')}" placeholder="https://instagram.com/..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة التيكتوك (TikTok):</label>
+              <input type="url" id="st-tiktok" value="${(settings.tiktokUrl || '').replace(/"/g, '&quot;')}" placeholder="https://tiktok.com/@..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
             </div>
           </div>
 
@@ -5072,14 +5155,21 @@ function openStorefrontSettingsModal() {
 
 function handleSaveStoreSettings(e) {
   e.preventDefault();
+  const phoneVal = document.getElementById("st-whatsapp").value;
   window.store.updateStoreSettings({
     storeName: document.getElementById("st-name").value,
-    whatsappPhone: document.getElementById("st-whatsapp").value,
+    logoUrl: document.getElementById("st-logo-url").value,
+    whatsappPhone: phoneVal,
+    contactPhone: phoneVal,
+    aboutText: document.getElementById("st-about").value,
+    facebookUrl: document.getElementById("st-facebook").value,
+    instagramUrl: document.getElementById("st-instagram").value,
+    tiktokUrl: document.getElementById("st-tiktok").value,
     fbPixelId: document.getElementById("st-fb-pixel").value,
     tiktokPixelId: document.getElementById("st-tt-pixel").value
   });
   closeModal();
-  showToast("تم حفظ إعدادات المتجر وأكواد التمويل بنجاح 🌐");
+  showToast("تم حفظ هوية المتجر واللوقو وروابط التواصل والتمويل بنجاح 🌐");
 }
 
 function openRepStoreLinkModal(repId) {
@@ -5087,14 +5177,18 @@ function openRepStoreLinkModal(repId) {
   if (!rep) return;
   const repShopUrl = `${getBaseStorefrontUrl()}?rep=${encodeURIComponent(rep.id)}`;
   const currentMargin = rep.storeMargin !== undefined ? rep.storeMargin : 500;
-  const defaultStoreName = (window.store.getStoreSettings && window.store.getStoreSettings().storeName) || "Bon Prix Suiv";
+  const globalSettings = window.store.getStoreSettings ? window.store.getStoreSettings() : {};
+  const defaultStoreName = globalSettings.storeName || "Bon Prix Suiv";
+  const defaultLogo = globalSettings.logoUrl || "./assets/logo.jpg";
   const currentStoreName = rep.storeName || defaultStoreName;
+  const currentLogo = rep.storeLogo || defaultLogo;
+  const currentPhone = rep.storePhone || rep.phone || "";
   const modal = document.getElementById("modal-container");
   modal.innerHTML = `
     <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-3">
       <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl animate-fade-in max-h-[92vh] overflow-y-auto space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-          <h3 class="text-sm font-black text-slate-900">🌸 إعدادات ورابط متجركِ الإلكتروني الخاص</h3>
+          <h3 class="text-sm font-black text-slate-900">🌸 إعدادات وهوية متجركِ الإلكتروني الخاص</h3>
           <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
         </div>
 
@@ -5114,6 +5208,26 @@ function openRepStoreLinkModal(repId) {
         </div>
 
         <form onsubmit="handleSaveRepStoreMargin(event, '${rep.id}')" class="space-y-3 text-xs">
+          <!-- Rep Custom Store Logo -->
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex items-center gap-3">
+            <div class="w-16 h-16 rounded-2xl bg-white border border-pink-200 overflow-hidden p-1 shrink-0 flex items-center justify-center">
+              <img id="rep-logo-preview" src="${currentLogo}" class="w-full h-full object-contain" alt="لوقو متجر المندوبة" />
+            </div>
+            <div class="flex-1 space-y-1.5">
+              <span class="font-bold text-slate-800 block">🖼️ صورة اللوقو الخاص بمتجركِ:</span>
+              <input type="hidden" id="rep-store-logo" value="${(rep.storeLogo || '').replace(/"/g, '&quot;')}" />
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <label class="cursor-pointer px-3 py-1.5 bg-pink-600 hover:bg-pink-700 text-white rounded-xl font-bold text-[11px]">
+                  📷 تغيير صورة المتجر
+                  <input type="file" accept="image/*" class="hidden" onchange="handleStoreLogoUpload(event, 'rep-store-logo', 'rep-logo-preview')" />
+                </label>
+                ${rep.storeLogo ? `
+                  <button type="button" onclick="resetStoreLogoField('rep-store-logo', 'rep-logo-preview', '${defaultLogo}')" class="px-2.5 py-1.5 bg-white border border-slate-200 text-slate-600 hover:text-red-600 rounded-xl font-bold text-[11px]">استعادة الافتراضي</button>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+
           <div>
             <label class="block font-bold text-slate-700 mb-1">اسم متجركِ الإلكتروني (يظهر للزبائن في متجركِ):</label>
             <input type="text" id="rep-store-name" value="${currentStoreName.replace(/"/g, '&quot;')}" placeholder="مثلاً: متجر الأناقة، بوتيك سارة..." required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-extrabold text-slate-900 outline-none focus:border-pink-600" />
@@ -5122,7 +5236,32 @@ function openRepStoreLinkModal(repId) {
           <div>
             <label class="block font-bold text-slate-700 mb-1">هامش ربحكِ الافتراضي فوق السعر المرجعي (دج للقطعة):</label>
             <input type="number" id="rep-store-margin" min="0" value="${currentMargin}" required class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-extrabold text-pink-700" />
-            <span class="text-[10px] text-slate-500 mt-1 block">مثلاً: إذا كان السعر المرجعي 2000 دج وهامش ربحكِ 500 دج، يظهر المنتج بـ 2500 دج (ويمكنكِ تخصيص سعر كل منتج منفرداً من كتالوج المنتجات).</span>
+            <span class="text-[10px] text-slate-500 mt-1 block">يمكنكِ أيضاً تخصيص سعر وصور كل منتج منفرداً من كتالوج المنتجات.</span>
+          </div>
+
+          <!-- Rep Footer Info & Social Links -->
+          <div class="p-3 bg-pink-50/50 border border-pink-200 rounded-2xl space-y-2.5">
+            <span class="font-bold text-pink-900 block">📋 معلوماتكِ أسفل صفحة متجركِ (من نحن والتواصل):</span>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">من نحن:</label>
+              <textarea id="rep-store-about" rows="2" placeholder="اكتبي نبذة مختصرة عن متجركِ وخدماتكِ..." class="w-full bg-white border border-slate-200 rounded-xl p-2 outline-none focus:border-pink-600">${rep.storeAbout || ''}</textarea>
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رقم الهاتف للتواصل:</label>
+              <input type="tel" id="rep-store-phone" value="${currentPhone.replace(/"/g, '&quot;')}" placeholder="05 / 06 / 07 ..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة الفايسبوك (Facebook):</label>
+              <input type="url" id="rep-store-fb" value="${(rep.facebookUrl || '').replace(/"/g, '&quot;')}" placeholder="https://facebook.com/..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة الانستغرام (Instagram):</label>
+              <input type="url" id="rep-store-ig" value="${(rep.instagramUrl || '').replace(/"/g, '&quot;')}" placeholder="https://instagram.com/..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رابط صفحة التيكتوك (TikTok):</label>
+              <input type="url" id="rep-store-tt" value="${(rep.tiktokUrl || '').replace(/"/g, '&quot;')}" placeholder="https://tiktok.com/@..." class="w-full bg-white border border-slate-200 rounded-xl p-2 font-mono text-[11px]" />
+            </div>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
@@ -5137,12 +5276,19 @@ function openRepStoreLinkModal(repId) {
 
 function handleSaveRepStoreMargin(e, repId) {
   e.preventDefault();
-  const margin = document.getElementById("rep-store-margin").value;
-  const storeNameEl = document.getElementById("rep-store-name");
-  const storeName = storeNameEl ? storeNameEl.value.trim() : "";
-  window.store.updateRepStoreMargin(repId, margin, storeName);
+  const storeName = (document.getElementById("rep-store-name")?.value || "").trim();
+  window.store.updateRepStoreSettings(repId, {
+    storeMargin: document.getElementById("rep-store-margin").value,
+    storeName,
+    storeLogo: document.getElementById("rep-store-logo")?.value || "",
+    storeAbout: document.getElementById("rep-store-about")?.value || "",
+    storePhone: document.getElementById("rep-store-phone")?.value || "",
+    facebookUrl: document.getElementById("rep-store-fb")?.value || "",
+    instagramUrl: document.getElementById("rep-store-ig")?.value || "",
+    tiktokUrl: document.getElementById("rep-store-tt")?.value || ""
+  });
   closeModal();
-  showToast(`تم حفظ اسم متجركِ ("${storeName}") وهامش الربح بنجاح 🌸`);
+  showToast(`تم حفظ هوية متجركِ ("${storeName}") واللوقو ومعلومات التواصل بنجاح 🌸`);
 }
 
 // ==========================================

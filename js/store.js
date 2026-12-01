@@ -926,7 +926,13 @@ class Store {
     if (!this.state.storeSettings) {
       this.state.storeSettings = {
         storeName: "Bon Prix Suiv",
+        logoUrl: "",
         whatsappPhone: "0550000000",
+        contactPhone: "0550000000",
+        aboutText: "متجر إلكتروني متخصص في توفير أفضل المنتجات بجودة عالية وتوصيل سريع إلى كافة ولايات الوطن مع الدفع عند الاستلام.",
+        facebookUrl: "",
+        instagramUrl: "",
+        tiktokUrl: "",
         fbPixelId: "",
         tiktokPixelId: ""
       };
@@ -939,23 +945,40 @@ class Store {
     this.state.storeSettings = {
       ...current,
       storeName: (updates.storeName || current.storeName).trim(),
-      whatsappPhone: (updates.whatsappPhone || current.whatsappPhone).trim(),
-      fbPixelId: (updates.fbPixelId !== undefined ? updates.fbPixelId : current.fbPixelId).trim(),
-      tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : current.tiktokPixelId).trim()
+      logoUrl: updates.logoUrl !== undefined ? String(updates.logoUrl).trim() : (current.logoUrl || ""),
+      whatsappPhone: (updates.whatsappPhone !== undefined ? updates.whatsappPhone : current.whatsappPhone).trim(),
+      contactPhone: (updates.contactPhone !== undefined ? updates.contactPhone : (updates.whatsappPhone || current.contactPhone || current.whatsappPhone || "")).trim(),
+      aboutText: updates.aboutText !== undefined ? String(updates.aboutText).trim() : (current.aboutText || ""),
+      facebookUrl: updates.facebookUrl !== undefined ? String(updates.facebookUrl).trim() : (current.facebookUrl || ""),
+      instagramUrl: updates.instagramUrl !== undefined ? String(updates.instagramUrl).trim() : (current.instagramUrl || ""),
+      tiktokUrl: updates.tiktokUrl !== undefined ? String(updates.tiktokUrl).trim() : (current.tiktokUrl || ""),
+      fbPixelId: (updates.fbPixelId !== undefined ? updates.fbPixelId : (current.fbPixelId || "")).trim(),
+      tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : (current.tiktokPixelId || "")).trim()
     };
     this.saveState();
     return this.state.storeSettings;
   }
 
-  updateRepStoreMargin(repId, margin, storeName = undefined) {
+  updateRepStoreSettings(repId, updates = {}) {
     const rep = this.getRepById(repId);
     if (!rep) return false;
-    rep.storeMargin = Math.max(0, parseFloat(margin) || 0);
-    if (storeName !== undefined) {
-      rep.storeName = String(storeName).trim();
-    }
+    if (updates.storeMargin !== undefined) rep.storeMargin = Math.max(0, parseFloat(updates.storeMargin) || 0);
+    if (updates.storeName !== undefined) rep.storeName = String(updates.storeName).trim();
+    if (updates.storeLogo !== undefined) rep.storeLogo = String(updates.storeLogo).trim();
+    if (updates.storeAbout !== undefined) rep.storeAbout = String(updates.storeAbout).trim();
+    if (updates.storePhone !== undefined) rep.storePhone = String(updates.storePhone).trim();
+    if (updates.facebookUrl !== undefined) rep.facebookUrl = String(updates.facebookUrl).trim();
+    if (updates.instagramUrl !== undefined) rep.instagramUrl = String(updates.instagramUrl).trim();
+    if (updates.tiktokUrl !== undefined) rep.tiktokUrl = String(updates.tiktokUrl).trim();
     this.saveState();
     return true;
+  }
+
+  updateRepStoreMargin(repId, margin, storeName = undefined) {
+    return this.updateRepStoreSettings(repId, {
+      storeMargin: margin,
+      ...(storeName !== undefined ? { storeName } : {})
+    });
   }
 
   addProduct(product) {
