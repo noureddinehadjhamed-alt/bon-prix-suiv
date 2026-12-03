@@ -4802,18 +4802,24 @@ function openAdminOrderModal(prefillItems = null) {
           <input type="tel" id="ao-phone" required placeholder="هاتف الزبون" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono" />
           <input type="text" id="ao-address" required placeholder="العنوان التفصيلي" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5" />
 
-          <div class="p-3 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-3">
-            <div class="flex-1">
-              <label class="block font-extrabold text-rose-900 text-xs">🏷️ نسبة التخفيض للزبون (%):</label>
-              <span class="text-[10px] text-rose-700">تُخصم تلقائياً من مجموع المنتجات في هذه الطلبية</span>
+          <div class="p-3 bg-rose-50 border border-rose-200 rounded-2xl space-y-2">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex-1">
+                <label class="block font-extrabold text-rose-900 text-xs">🏷️ نسبة التخفيض للزبون (%):</label>
+                <span class="text-[10px] text-rose-700">تُطبّق حسب شرط المتجر (أو مباشرة عند إلغاء تقييد الشرط)</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <input type="number" id="ao-discount-pct" min="0" max="95" value="${(window.store.getStoreSettings && window.store.getStoreSettings().discountPercent) || 0}" oninput="aoUpdate()" class="w-20 bg-white border border-rose-300 rounded-xl p-2 font-black text-rose-700 text-center" />
+                <span class="font-black text-rose-700">%</span>
+              </div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <input type="number" id="ao-discount-pct" min="0" max="95" value="${(window.store.getStoreSettings && window.store.getStoreSettings().discountPercent) || 0}" oninput="aoUpdate()" class="w-20 bg-white border border-rose-300 rounded-xl p-2 font-black text-rose-700 text-center" />
-              <span class="font-black text-rose-700">%</span>
-            </div>
+            <label class="flex items-center gap-2 text-[11px] font-bold text-slate-700 cursor-pointer">
+              <input type="checkbox" id="ao-apply-rule" checked onchange="aoUpdate()" class="w-4 h-4 accent-rose-600 rounded" />
+              <span>تطبيق شرط التخفيض المضبوط في إعدادات المتجر (العدد / المبلغ)</span>
+            </label>
           </div>
           <div id="ao-discount-alert" class="hidden text-[11px] p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-center">
-            🎉 قيمة التخفيض المطبّق: <strong id="ao-discount-amount" class="text-rose-600">0 دج</strong>
+            🎉 <span id="ao-discount-amount">0 دج</span>
           </div>
 
           <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl flex justify-between font-bold">
@@ -4867,6 +4873,7 @@ function aoUpdate(wilayaChanged = false) {
 
   let totalSelling = 0;
   let totalCost = 0;
+  let totalQty = 0;
   rows.forEach(row => {
     const sel = row.querySelector(".ao-item-product");
     const qty = parseInt(row.querySelector(".ao-item-qty")?.value) || 0;
@@ -4876,22 +4883,41 @@ function aoUpdate(wilayaChanged = false) {
     if (opt && opt.value && qty > 0) {
       totalSelling += price * qty;
       totalCost += cost * qty;
+      totalQty += qty;
     }
   });
 
   const discPctEl = document.getElementById("ao-discount-pct");
-  const discPct = discPctEl ? Math.min(95, Math.max(0, parseFloat(discPctEl.value) || 0)) : 0;
-  const discAmount = discPct > 0 ? Math.round(totalSelling * (discPct / 100)) : 0;
+  const applyRuleEl = document.getElementById("ao-apply-rule");
+  const inputDiscPct = discPctEl ? Math.min(95, Math.max(0, parseFloat(discPctEl.value) || 0)) : 0;
+  const applyRule = applyRuleEl ? applyRuleEl.checked : false;
+
+  let effectiveDiscPct = inputDiscPct;
+  let discAmount = 0;
+  let evalRes = null;
+  if (applyRule && window.store.evaluateStoreDiscount) {
+    evalRes = window.store.evaluateStoreDiscount(totalQty, totalSelling, inputDiscPct);
+    effectiveDiscPct = evalRes.eligible ? evalRes.discountPercent : 0;
+    discAmount = evalRes.discountAmount;
+  } else {
+    discAmount = inputDiscPct > 0 ? Math.round(totalSelling * (inputDiscPct / 100)) : 0;
+  }
   const finalSelling = Math.max(0, totalSelling - discAmount);
 
   const discAlert = document.getElementById("ao-discount-alert");
   const discAmtEl = document.getElementById("ao-discount-amount");
   if (discAlert && discAmtEl) {
     if (discAmount > 0) {
-      discAlert.classList.remove("hidden");
-      discAmtEl.innerText = `-${discAmount.toLocaleString()} دج (${discPct}%)`;
+      discAlert.className = "text-[11px] p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-center";
+      discAmtEl.innerText = `قيمة التخفيض المطبّق: -${discAmount.toLocaleString()} دج (${effectiveDiscPct}%)`;
+    } else if (applyRule && evalRes && inputDiscPct > 0 && !evalRes.eligible) {
+      const parts = [];
+      if (evalRes.missingQty > 0) parts.push(`${evalRes.missingQty} منتج إضافي`);
+      if (evalRes.missingAmount > 0) parts.push(`${evalRes.missingAmount.toLocaleString()} دج إضافية`);
+      discAlert.className = "text-[11px] p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-center";
+      discAmtEl.innerText = `شرط التخفيض (${inputDiscPct}%) غير محقق بعد — ينقص: ${parts.join(" و ")}`;
     } else {
-      discAlert.classList.add("hidden");
+      discAlert.className = "hidden";
     }
   }
 
@@ -4926,6 +4952,15 @@ function handleAdminSubmitOrder(e) {
   const wilSel = document.getElementById("ao-wilaya");
   const typeSel = document.getElementById("ao-delivery-type");
   const stdDelEl = document.getElementById("ao-std-delivery");
+  const rawDiscPct = document.getElementById("ao-discount-pct") ? (parseFloat(document.getElementById("ao-discount-pct").value) || 0) : 0;
+  const applyRule = document.getElementById("ao-apply-rule") ? document.getElementById("ao-apply-rule").checked : false;
+  let finalDiscPct = rawDiscPct;
+  if (applyRule && window.store.evaluateStoreDiscount) {
+    const tQty = items.reduce((s, it) => s + (parseInt(it.quantity) || 0), 0);
+    const tRaw = items.reduce((s, it) => s + ((parseFloat(it.sellingPrice) || 0) * (parseInt(it.quantity) || 0)), 0);
+    const evalRes = window.store.evaluateStoreDiscount(tQty, tRaw, rawDiscPct);
+    finalDiscPct = evalRes.eligible ? evalRes.discountPercent : 0;
+  }
   try {
     const order = window.store.createOrder({
       orderSource: "owner",
@@ -4936,7 +4971,7 @@ function handleAdminSubmitOrder(e) {
       commune: document.getElementById("ao-commune").value,
       standardDeliveryFee: stdDelEl ? stdDelEl.value : 0,
       chargedDeliveryFee: document.getElementById("ao-delivery").value,
-      discountPercent: document.getElementById("ao-discount-pct") ? document.getElementById("ao-discount-pct").value : 0,
+      discountPercent: finalDiscPct,
       customerName: document.getElementById("ao-name").value,
       customerPhone: document.getElementById("ao-phone").value,
       address: document.getElementById("ao-address").value,
@@ -5141,16 +5176,37 @@ function openStorefrontSettingsModal() {
             </div>
           </div>
 
-          <!-- Store-wide Percentage Discount (تخفيض المتجر بنسبة مئوية) -->
-          <div class="p-3.5 bg-gradient-to-l from-rose-50 to-amber-50 border border-rose-200 rounded-2xl space-y-2">
+          <!-- Store-wide Percentage Discount & Conditions (تخفيض المتجر بشروط العدد والمبلغ) -->
+          <div class="p-3.5 bg-gradient-to-l from-rose-50 to-amber-50 border border-rose-200 rounded-2xl space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <span class="font-black text-rose-900 block">🏷️ نسبة التخفيض في المتجر العام (%):</span>
-                <span class="text-[10px] text-rose-700 block">تُطبّق تلقائياً لكل من يشتري من متجرك وتظهر كعرض تخفيض مع السعر القديم مشطوباً، كما تُستخدم افتراضياً عند إضافة طلبية مباشرة.</span>
+                <span class="font-black text-rose-900 block">🏷️ نسبة التخفيض في المتجر (%):</span>
+                <span class="text-[10px] text-rose-700 block">تُطبّق على مشتريات الزبائن في متجرك وطلبياتك المباشرة حسب الشرط أدناه.</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <input type="number" id="st-discount-pct" min="0" max="95" value="${settings.discountPercent || 0}" class="w-20 bg-white border-2 border-rose-300 rounded-xl p-2 font-black text-rose-700 text-center text-sm" />
                 <span class="font-black text-rose-700 text-sm">%</span>
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">شرط استحقاق التخفيض:</label>
+              <select id="st-discount-mode" onchange="toggleStoreDiscountConditionFields()" class="w-full bg-white border border-rose-200 rounded-xl p-2.5 font-bold text-slate-800 outline-none focus:border-rose-500">
+                <option value="always" ${(settings.discountConditionMode || 'always') === 'always' ? 'selected' : ''}>بدون شرط (تخفيض فوري على كل المنتجات)</option>
+                <option value="qty_only" ${settings.discountConditionMode === 'qty_only' ? 'selected' : ''}>بشرط عدد المنتجات وحده (مثلاً: 2 أو 3 منتجات فأكثر)</option>
+                <option value="amount_only" ${settings.discountConditionMode === 'amount_only' ? 'selected' : ''}>بشرط مبلغ المشتريات وحده (مثلاً: 5000 دج فأكثر)</option>
+                <option value="both" ${settings.discountConditionMode === 'both' ? 'selected' : ''}>بشرط العدد والمبلغ معاً (كلا الشرطين معاً)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div id="st-disc-qty-wrap" class="${(settings.discountConditionMode === 'qty_only' || settings.discountConditionMode === 'both') ? '' : 'hidden'}">
+                <label class="block font-bold text-slate-700 mb-1">الحد الأدنى لعدد المنتجات:</label>
+                <input type="number" id="st-discount-min-qty" min="1" value="${settings.discountMinQty || 2}" placeholder="مثلاً: 2" class="w-full bg-white border border-rose-200 rounded-xl p-2 font-extrabold text-rose-700" />
+              </div>
+              <div id="st-disc-amt-wrap" class="${(settings.discountConditionMode === 'amount_only' || settings.discountConditionMode === 'both') ? '' : 'hidden'}">
+                <label class="block font-bold text-slate-700 mb-1">الحد الأدنى لمبلغ المشتريات (دج):</label>
+                <input type="number" id="st-discount-min-amount" min="0" value="${settings.discountMinAmount || 5000}" placeholder="مثلاً: 5000" class="w-full bg-white border border-rose-200 rounded-xl p-2 font-extrabold text-rose-700" />
               </div>
             </div>
           </div>
@@ -5198,6 +5254,14 @@ function openStorefrontSettingsModal() {
   `;
 }
 
+function toggleStoreDiscountConditionFields() {
+  const mode = document.getElementById("st-discount-mode")?.value || "always";
+  const qtyWrap = document.getElementById("st-disc-qty-wrap");
+  const amtWrap = document.getElementById("st-disc-amt-wrap");
+  if (qtyWrap) qtyWrap.classList.toggle("hidden", !(mode === "qty_only" || mode === "both"));
+  if (amtWrap) amtWrap.classList.toggle("hidden", !(mode === "amount_only" || mode === "both"));
+}
+
 function handleSaveStoreSettings(e) {
   e.preventDefault();
   const phoneVal = document.getElementById("st-whatsapp").value;
@@ -5211,11 +5275,14 @@ function handleSaveStoreSettings(e) {
     instagramUrl: document.getElementById("st-instagram").value,
     tiktokUrl: document.getElementById("st-tiktok").value,
     discountPercent: document.getElementById("st-discount-pct") ? document.getElementById("st-discount-pct").value : 0,
+    discountConditionMode: document.getElementById("st-discount-mode") ? document.getElementById("st-discount-mode").value : "always",
+    discountMinQty: document.getElementById("st-discount-min-qty") ? document.getElementById("st-discount-min-qty").value : 0,
+    discountMinAmount: document.getElementById("st-discount-min-amount") ? document.getElementById("st-discount-min-amount").value : 0,
     fbPixelId: document.getElementById("st-fb-pixel").value,
     tiktokPixelId: document.getElementById("st-tt-pixel").value
   });
   closeModal();
-  showToast("تم حفظ هوية المتجر واللوقو وروابط التواصل والتمويل بنجاح 🌐");
+  showToast("تم حفظ إعدادات المتجر وشروط التخفيض بنجاح 🌐🏷️");
 }
 
 function openRepStoreLinkModal(repId) {

@@ -44,10 +44,62 @@ function getShopProductImages(p) {
   return p.image ? [p.image] : [];
 }
 
+function getShopDiscountConfig() {
+  if (shopState.activeRep) {
+    return { pct: 0, mode: "always", minQty: 0, minAmount: 0 };
+  }
+  const s = shopState.settings || {};
+  const pct = Math.min(95, Math.max(0, parseFloat(s.discountPercent) || 0));
+  const mode = s.discountConditionMode || "always";
+  const minQty = Math.max(0, parseInt(s.discountMinQty) || 0);
+  const minAmount = Math.max(0, parseFloat(s.discountMinAmount) || 0);
+  return { pct, mode, minQty, minAmount };
+}
+
+// Immediate per-item visual discount % (only when mode === 'always')
 function getShopActiveDiscountPercent() {
-  if (shopState.activeRep) return 0; // Owner store-wide discount applies on Owner's main storefront
-  const pct = parseFloat(shopState.settings && shopState.settings.discountPercent) || 0;
-  return Math.min(95, Math.max(0, pct));
+  const cfg = getShopDiscountConfig();
+  return (cfg.pct > 0 && cfg.mode === "always") ? cfg.pct : 0;
+}
+
+function getShopPromoBannerText() {
+  const cfg = getShopDiscountConfig();
+  if (cfg.pct <= 0) return "";
+  if (cfg.mode === "qty_only") {
+    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% تلقائياً عند شراء ${cfg.minQty} منتجات أو أكثر! 🎁`;
+  }
+  if (cfg.mode === "amount_only") {
+    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% تلقائياً عند الشراء بمبلغ ${cfg.minAmount.toLocaleString()} دج أو أكثر! 🎁`;
+  }
+  if (cfg.mode === "both") {
+    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% عند شراء ${cfg.minQty} منتجات فأكثر وبمبلغ ${cfg.minAmount.toLocaleString()} دج فأكثر! 🎁`;
+  }
+  return `🔥 عرض خاص لفترة محدودة! تخفيض ${cfg.pct}% تلقائياً على جميع منتجات المتجر — اطلب الآن! 🎁`;
+}
+
+function evaluateShopCartDiscount(totalQty, rawSubtotal) {
+  const cfg = getShopDiscountConfig();
+  if (cfg.pct <= 0) {
+    return { eligible: false, configuredPct: 0, appliedPct: 0, discountAmount: 0, finalSubtotal: rawSubtotal, missingQty: 0, missingAmount: 0, mode: cfg.mode };
+  }
+  const qtyOk = cfg.minQty <= 0 || totalQty >= cfg.minQty;
+  const amtOk = cfg.minAmount <= 0 || rawSubtotal >= cfg.minAmount;
+  let eligible = true;
+  if (cfg.mode === "qty_only") eligible = qtyOk;
+  else if (cfg.mode === "amount_only") eligible = amtOk;
+  else if (cfg.mode === "both") eligible = qtyOk && amtOk;
+
+  const discountAmount = eligible ? Math.round(rawSubtotal * (cfg.pct / 100)) : 0;
+  return {
+    eligible,
+    configuredPct: cfg.pct,
+    appliedPct: eligible ? cfg.pct : 0,
+    discountAmount,
+    finalSubtotal: Math.max(0, rawSubtotal - discountAmount),
+    missingQty: (cfg.mode === "qty_only" || cfg.mode === "both") ? Math.max(0, cfg.minQty - totalQty) : 0,
+    missingAmount: (cfg.mode === "amount_only" || cfg.mode === "both") ? Math.max(0, cfg.minAmount - rawSubtotal) : 0,
+    mode: cfg.mode
+  };
 }
 
 function getShopOriginalPrice(p) {
@@ -481,7 +533,10 @@ function openShopCheckoutModal() {
     .map(it => ({ ...it, product: shopState.products.find(p => p.id === it.productId) }))
     .filter(it => it.product);
 
-  const productsSubtotal = resolved.reduce((s, it) => s + (getShopProductPrice(it.product) * it.quantity), 0);
+  const totalCartQty = resolved.reduce((s, it) => s + it.quantity, 0);
+  const rawProductsSubtotal = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
+  const discEval = evaluateShopCartDiscount(totalCartQty, rawProductsSubtotal);
+  const productsSubtotal = discEval.finalSubtotal;
 
   modal.innerHTML = `
     <div id="shop-checkout-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3">
@@ -564,9 +619,20 @@ function openShopCheckoutModal() {
 
             <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-1.5">
               <div class="flex justify-between text-slate-700">
-                <span>مجموع المنتجات:</span>
-                <strong id="sc-subtotal" data-val="${productsSubtotal}">${productsSubtotal.toLocaleString()} دج</strong>
+                <span>مجموع المنتجات (${totalCartQty}):</span>
+                <strong>${rawProductsSubtotal.toLocaleString()} دج</strong>
               </div>
+              ${discEval.eligible && discEval.discountAmount > 0 ? `
+                <div class="flex justify-between text-rose-600 font-extrabold">
+                  <span>🎉 تخفيض المتجر (-${discEval.appliedPct}%):</span>
+                  <span>-${discEval.discountAmount.toLocaleString()} دج</span>
+                </div>
+              ` : (discEval.configuredPct > 0 && !discEval.eligible ? `
+                <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                  💡 أضف ${[discEval.missingQty > 0 ? `${discEval.missingQty} منتج إضافي` : '', discEval.missingAmount > 0 ? `${discEval.missingAmount.toLocaleString()} دج إضافية` : ''].filter(Boolean).join(' و ')} للحصول على تخفيض ${discEval.configuredPct}% تلقائياً!
+                </div>
+              ` : '')}
+              <div class="hidden" id="sc-subtotal" data-val="${productsSubtotal}"></div>
               <div class="flex justify-between text-slate-700">
                 <span>سعر التوصيل:</span>
                 <strong id="sc-delivery-fee" class="text-blue-700">0 دج</strong>
@@ -637,22 +703,28 @@ async function handleShopCheckoutSubmit(e) {
     const deliveryFee = getShopDeliveryFee(wilSel.value, communeVal, delType);
 
     const isRepOrder = Boolean(shopState.activeRep);
-    const activeDiscPct = getShopActiveDiscountPercent();
-    const items = resolved.map(it => ({
-      productId: it.product.id,
-      productName: it.product.name,
-      quantity: it.quantity,
-      costPrice: it.product.costPrice || 0,
-      basePrice: it.product.basePrice || 0,
-      sellingPrice: getShopProductPrice(it.product)
-    }));
+    const totalQuantity = resolved.reduce((s, it) => s + it.quantity, 0);
+    const totalOrigSelling = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
+    const discEval = evaluateShopCartDiscount(totalQuantity, totalOrigSelling);
+    const activeDiscPct = discEval.appliedPct;
+    const discountAmount = discEval.discountAmount;
 
-    const totalQuantity = items.reduce((s, i) => s + i.quantity, 0);
+    const items = resolved.map(it => {
+      const origUnit = getShopOriginalPrice(it.product);
+      const effUnit = activeDiscPct > 0 ? Math.max(0, Math.round(origUnit * (1 - activeDiscPct / 100))) : origUnit;
+      return {
+        productId: it.product.id,
+        productName: it.product.name,
+        quantity: it.quantity,
+        costPrice: it.product.costPrice || 0,
+        basePrice: it.product.basePrice || 0,
+        sellingPrice: effUnit
+      };
+    });
+
     const totalCost = items.reduce((s, i) => s + (i.costPrice * i.quantity), 0);
     const totalBase = items.reduce((s, i) => s + (i.basePrice * i.quantity), 0);
-    const totalOrigSelling = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
-    const totalProductSelling = items.reduce((s, i) => s + (i.sellingPrice * i.quantity), 0);
-    const discountAmount = Math.max(0, totalOrigSelling - totalProductSelling);
+    const totalProductSelling = discEval.finalSubtotal;
     const grossRepProfit = isRepOrder ? Math.max(0, totalProductSelling - totalBase) : 0;
     const repProfit = grossRepProfit;
     const ownerProfit = isRepOrder ? (totalBase - totalCost) : (totalProductSelling - totalCost);
@@ -786,16 +858,17 @@ function renderShop() {
   const displayStoreName = profile.storeName;
   const displayLogo = profile.logo;
   const activeDiscPct = getShopActiveDiscountPercent();
+  const promoBannerText = getShopPromoBannerText();
   const bannerProduct = visibleProducts.length > 0 ? visibleProducts[shopState.bannerIndex % visibleProducts.length] : null;
   const bannerImgs = bannerProduct ? getShopProductImages(bannerProduct) : [];
   const bannerPrice = bannerProduct ? getShopProductPrice(bannerProduct) : 0;
   const bannerOrigPrice = bannerProduct ? getShopOriginalPrice(bannerProduct) : 0;
 
   root.innerHTML = `
-    <!-- Promotional Discount Top Strip (when Owner sets a % discount) -->
-    ${activeDiscPct > 0 ? `
+    <!-- Promotional Discount Top Strip (when Owner sets a % discount with or without conditions) -->
+    ${promoBannerText ? `
       <div class="bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 text-white text-center py-2 px-3 text-xs font-black tracking-wide shadow-sm">
-        🔥 عرض خاص لفترة محدودة! تخفيض ${activeDiscPct}% تلقائياً على جميع منتجات المتجر — اطلب الآن! 🎁
+        ${promoBannerText}
       </div>
     ` : ''}
 

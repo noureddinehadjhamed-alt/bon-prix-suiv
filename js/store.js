@@ -934,6 +934,9 @@ class Store {
         instagramUrl: "",
         tiktokUrl: "",
         discountPercent: 0,
+        discountConditionMode: "always", // 'always' | 'qty_only' | 'amount_only' | 'both'
+        discountMinQty: 0,
+        discountMinAmount: 0,
         fbPixelId: "",
         tiktokPixelId: ""
       };
@@ -945,6 +948,12 @@ class Store {
     const current = this.getStoreSettings();
     const rawDisc = updates.discountPercent !== undefined ? parseFloat(updates.discountPercent) : (parseFloat(current.discountPercent) || 0);
     const cleanDisc = isNaN(rawDisc) ? 0 : Math.min(95, Math.max(0, rawDisc));
+    const validModes = ["always", "qty_only", "amount_only", "both"];
+    const mode = validModes.includes(updates.discountConditionMode)
+      ? updates.discountConditionMode
+      : (current.discountConditionMode || "always");
+    const minQty = updates.discountMinQty !== undefined ? Math.max(0, parseInt(updates.discountMinQty) || 0) : (parseInt(current.discountMinQty) || 0);
+    const minAmount = updates.discountMinAmount !== undefined ? Math.max(0, parseFloat(updates.discountMinAmount) || 0) : (parseFloat(current.discountMinAmount) || 0);
     this.state.storeSettings = {
       ...current,
       storeName: (updates.storeName || current.storeName).trim(),
@@ -956,11 +965,51 @@ class Store {
       instagramUrl: updates.instagramUrl !== undefined ? String(updates.instagramUrl).trim() : (current.instagramUrl || ""),
       tiktokUrl: updates.tiktokUrl !== undefined ? String(updates.tiktokUrl).trim() : (current.tiktokUrl || ""),
       discountPercent: cleanDisc,
+      discountConditionMode: mode,
+      discountMinQty: minQty,
+      discountMinAmount: minAmount,
       fbPixelId: (updates.fbPixelId !== undefined ? updates.fbPixelId : (current.fbPixelId || "")).trim(),
       tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : (current.tiktokPixelId || "")).trim()
     };
     this.saveState();
     return this.state.storeSettings;
+  }
+
+  evaluateStoreDiscount(totalQty, totalRawAmount, overridePercent = undefined) {
+    const s = this.getStoreSettings();
+    const pct = overridePercent !== undefined
+      ? Math.min(95, Math.max(0, parseFloat(overridePercent) || 0))
+      : Math.min(95, Math.max(0, parseFloat(s.discountPercent) || 0));
+    const mode = s.discountConditionMode || "always";
+    const minQty = Math.max(0, parseInt(s.discountMinQty) || 0);
+    const minAmount = Math.max(0, parseFloat(s.discountMinAmount) || 0);
+    const qty = Math.max(0, parseInt(totalQty) || 0);
+    const raw = Math.max(0, parseFloat(totalRawAmount) || 0);
+
+    if (pct <= 0) {
+      return { eligible: false, mode, minQty, minAmount, discountPercent: 0, discountAmount: 0, finalTotal: raw, missingQty: 0, missingAmount: 0 };
+    }
+
+    const qtyOk = minQty <= 0 || qty >= minQty;
+    const amtOk = minAmount <= 0 || raw >= minAmount;
+    let eligible = true;
+    if (mode === "qty_only") eligible = qtyOk;
+    else if (mode === "amount_only") eligible = amtOk;
+    else if (mode === "both") eligible = qtyOk && amtOk;
+
+    const discountAmount = eligible ? Math.round(raw * (pct / 100)) : 0;
+    return {
+      eligible,
+      mode,
+      minQty,
+      minAmount,
+      discountPercent: eligible ? pct : 0,
+      configuredPercent: pct,
+      discountAmount,
+      finalTotal: Math.max(0, raw - discountAmount),
+      missingQty: (mode === "qty_only" || mode === "both") ? Math.max(0, minQty - qty) : 0,
+      missingAmount: (mode === "amount_only" || mode === "both") ? Math.max(0, minAmount - raw) : 0
+    };
   }
 
   updateRepStoreSettings(repId, updates = {}) {
