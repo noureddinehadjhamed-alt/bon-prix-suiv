@@ -933,6 +933,7 @@ class Store {
         facebookUrl: "",
         instagramUrl: "",
         tiktokUrl: "",
+        discountPercent: 0,
         fbPixelId: "",
         tiktokPixelId: ""
       };
@@ -942,6 +943,8 @@ class Store {
 
   updateStoreSettings(updates) {
     const current = this.getStoreSettings();
+    const rawDisc = updates.discountPercent !== undefined ? parseFloat(updates.discountPercent) : (parseFloat(current.discountPercent) || 0);
+    const cleanDisc = isNaN(rawDisc) ? 0 : Math.min(95, Math.max(0, rawDisc));
     this.state.storeSettings = {
       ...current,
       storeName: (updates.storeName || current.storeName).trim(),
@@ -952,6 +955,7 @@ class Store {
       facebookUrl: updates.facebookUrl !== undefined ? String(updates.facebookUrl).trim() : (current.facebookUrl || ""),
       instagramUrl: updates.instagramUrl !== undefined ? String(updates.instagramUrl).trim() : (current.instagramUrl || ""),
       tiktokUrl: updates.tiktokUrl !== undefined ? String(updates.tiktokUrl).trim() : (current.tiktokUrl || ""),
+      discountPercent: cleanDisc,
       fbPixelId: (updates.fbPixelId !== undefined ? updates.fbPixelId : (current.fbPixelId || "")).trim(),
       tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : (current.tiktokPixelId || "")).trim()
     };
@@ -1375,7 +1379,10 @@ class Store {
     const totalQuantity = resolvedItems.reduce((s, it) => s + it.quantity, 0);
     const totalCost = resolvedItems.reduce((s, it) => s + (it.costPrice * it.quantity), 0);
     const totalBase = resolvedItems.reduce((s, it) => s + (it.basePrice * it.quantity), 0);
-    const totalProductSelling = resolvedItems.reduce((s, it) => s + (it.sellingPrice * it.quantity), 0);
+    const totalProductSellingRaw = resolvedItems.reduce((s, it) => s + (it.sellingPrice * it.quantity), 0);
+    const discountPercent = isOwnerOrder ? Math.min(95, Math.max(0, parseFloat(data.discountPercent) || 0)) : 0;
+    const discountAmount = discountPercent > 0 ? Math.round(totalProductSellingRaw * (discountPercent / 100)) : 0;
+    const totalProductSelling = Math.max(0, totalProductSellingRaw - discountAmount);
     const grossRepProfit = isOwnerOrder ? 0 : (totalProductSelling - totalBase);
 
     if (!isOwnerOrder && deliverySubsidy > grossRepProfit) {
@@ -1421,6 +1428,8 @@ class Store {
       totalCost,
       totalBase,
       totalProductSelling,
+      discountPercent,
+      discountAmount,
       deliveryType: data.deliveryType === "desk" ? "desk" : "home", // 'home' لباب المنزل أو 'desk' للمكتب
       standardDeliveryFee,
       chargedDeliveryFee,
@@ -1516,7 +1525,11 @@ class Store {
     const totalQuantity = resolvedItems.reduce((s, it) => s + it.quantity, 0);
     const totalCost = resolvedItems.reduce((s, it) => s + (it.costPrice * it.quantity), 0);
     const totalBase = resolvedItems.reduce((s, it) => s + (it.basePrice * it.quantity), 0);
-    const totalProductSelling = resolvedItems.reduce((s, it) => s + (it.sellingPrice * it.quantity), 0);
+    const totalProductSellingRaw = resolvedItems.reduce((s, it) => s + (it.sellingPrice * it.quantity), 0);
+    const rawUpdDisc = data.discountPercent !== undefined ? parseFloat(data.discountPercent) : (parseFloat(order.discountPercent) || 0);
+    const discountPercent = isOwnerOrder ? Math.min(95, Math.max(0, isNaN(rawUpdDisc) ? 0 : rawUpdDisc)) : 0;
+    const discountAmount = discountPercent > 0 ? Math.round(totalProductSellingRaw * (discountPercent / 100)) : 0;
+    const totalProductSelling = Math.max(0, totalProductSellingRaw - discountAmount);
     const grossRepProfit = isOwnerOrder ? 0 : (totalProductSelling - totalBase);
 
     if (!isOwnerOrder && deliverySubsidy > grossRepProfit) {

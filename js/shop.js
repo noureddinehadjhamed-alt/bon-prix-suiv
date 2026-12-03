@@ -44,7 +44,13 @@ function getShopProductImages(p) {
   return p.image ? [p.image] : [];
 }
 
-function getShopProductPrice(p) {
+function getShopActiveDiscountPercent() {
+  if (shopState.activeRep) return 0; // Owner store-wide discount applies on Owner's main storefront
+  const pct = parseFloat(shopState.settings && shopState.settings.discountPercent) || 0;
+  return Math.min(95, Math.max(0, pct));
+}
+
+function getShopOriginalPrice(p) {
   const base = parseFloat(p.basePrice) || 0;
   if (shopState.activeRep) {
     const ov = getShopRepOverride(p.id);
@@ -58,6 +64,15 @@ function getShopProductPrice(p) {
   return (p.storePrice !== undefined && p.storePrice !== "" && parseFloat(p.storePrice) > 0)
     ? parseFloat(p.storePrice)
     : base;
+}
+
+function getShopProductPrice(p) {
+  const orig = getShopOriginalPrice(p);
+  const discPct = getShopActiveDiscountPercent();
+  if (discPct > 0) {
+    return Math.max(0, Math.round(orig * (1 - discPct / 100)));
+  }
+  return orig;
 }
 
 function getShopReservedStock(productId) {
@@ -253,7 +268,7 @@ function startShopBannerAutoplay() {
     if (list.length <= 1) return;
     shopState.bannerIndex = (shopState.bannerIndex + 1) % list.length;
     updateShopBannerSlideDom();
-  }, 3500);
+  }, 2000);
 }
 
 function goToShopBannerSlide(idx) {
@@ -275,11 +290,14 @@ function updateShopBannerSlideDom() {
   const p = list[idx];
   const imgs = getShopProductImages(p);
   const price = getShopProductPrice(p);
+  const origPrice = getShopOriginalPrice(p);
+  const discPct = getShopActiveDiscountPercent();
 
   const imgEl = document.getElementById("shop-banner-img");
   const catEl = document.getElementById("shop-banner-cat");
   const nameEl = document.getElementById("shop-banner-name");
   const priceEl = document.getElementById("shop-banner-price");
+  const origPriceEl = document.getElementById("shop-banner-orig-price");
   const buyBtn = document.getElementById("shop-banner-buy-btn");
   const viewBtn = document.getElementById("shop-banner-view-btn");
   const dotsEl = document.getElementById("shop-banner-dots");
@@ -290,11 +308,15 @@ function updateShopBannerSlideDom() {
       imgEl.src = imgs[0] || p.image;
       imgEl.alt = p.name;
       imgEl.style.opacity = "1";
-    }, 150);
+    }, 140);
   }
   if (catEl) catEl.innerText = p.category || "منتج مميز";
   if (nameEl) nameEl.innerText = p.name;
   if (priceEl) priceEl.innerText = `${price.toLocaleString()} دج`;
+  if (origPriceEl) {
+    origPriceEl.innerText = discPct > 0 ? `${origPrice.toLocaleString()} دج` : "";
+    origPriceEl.classList.toggle("hidden", discPct <= 0);
+  }
   if (buyBtn) buyBtn.setAttribute("onclick", `shopAddToCart('${p.id}', true)`);
   if (viewBtn) viewBtn.setAttribute("onclick", `openShopLightbox('${p.id}')`);
   if (dotsEl) {
@@ -615,6 +637,7 @@ async function handleShopCheckoutSubmit(e) {
     const deliveryFee = getShopDeliveryFee(wilSel.value, communeVal, delType);
 
     const isRepOrder = Boolean(shopState.activeRep);
+    const activeDiscPct = getShopActiveDiscountPercent();
     const items = resolved.map(it => ({
       productId: it.product.id,
       productName: it.product.name,
@@ -627,7 +650,9 @@ async function handleShopCheckoutSubmit(e) {
     const totalQuantity = items.reduce((s, i) => s + i.quantity, 0);
     const totalCost = items.reduce((s, i) => s + (i.costPrice * i.quantity), 0);
     const totalBase = items.reduce((s, i) => s + (i.basePrice * i.quantity), 0);
+    const totalOrigSelling = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
     const totalProductSelling = items.reduce((s, i) => s + (i.sellingPrice * i.quantity), 0);
+    const discountAmount = Math.max(0, totalOrigSelling - totalProductSelling);
     const grossRepProfit = isRepOrder ? Math.max(0, totalProductSelling - totalBase) : 0;
     const repProfit = grossRepProfit;
     const ownerProfit = isRepOrder ? (totalBase - totalCost) : (totalProductSelling - totalCost);
@@ -669,6 +694,8 @@ async function handleShopCheckoutSubmit(e) {
       totalCost,
       totalBase,
       totalProductSelling,
+      discountPercent: activeDiscPct,
+      discountAmount,
       standardDeliveryFee: deliveryFee,
       chargedDeliveryFee: deliveryFee,
       deliverySubsidy: 0,
@@ -758,31 +785,40 @@ function renderShop() {
   const waPhone = profile.phone || "0550000000";
   const displayStoreName = profile.storeName;
   const displayLogo = profile.logo;
+  const activeDiscPct = getShopActiveDiscountPercent();
   const bannerProduct = visibleProducts.length > 0 ? visibleProducts[shopState.bannerIndex % visibleProducts.length] : null;
   const bannerImgs = bannerProduct ? getShopProductImages(bannerProduct) : [];
   const bannerPrice = bannerProduct ? getShopProductPrice(bannerProduct) : 0;
+  const bannerOrigPrice = bannerProduct ? getShopOriginalPrice(bannerProduct) : 0;
 
   root.innerHTML = `
+    <!-- Promotional Discount Top Strip (when Owner sets a % discount) -->
+    ${activeDiscPct > 0 ? `
+      <div class="bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 text-white text-center py-2 px-3 text-xs font-black tracking-wide shadow-sm">
+        🔥 عرض خاص لفترة محدودة! تخفيض ${activeDiscPct}% تلقائياً على جميع منتجات المتجر — اطلب الآن! 🎁
+      </div>
+    ` : ''}
+
     <!-- Storefront Top Header (Name & Logo) -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <header class="bg-white/95 backdrop-blur-md border-b border-rose-100 sticky top-0 z-30 shadow-sm">
       <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-11 h-11 rounded-xl bg-white border border-slate-200 overflow-hidden p-0.5 shrink-0 flex items-center justify-center">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-11 h-11 rounded-2xl bg-white border-2 border-rose-100 shadow-xs overflow-hidden p-0.5 shrink-0 flex items-center justify-center">
             <img src="${displayLogo}" alt="${displayStoreName}" class="w-full h-full object-contain" />
           </div>
           <div class="min-w-0">
-            <h1 class="text-base sm:text-lg font-black text-red-600 leading-tight truncate">${displayStoreName}</h1>
-            <p class="text-[11px] text-slate-500 truncate">
-              ${shopState.activeRep ? `🌸 بإشراف المندوبة: ${shopState.activeRep.name}` : 'المتجر الإلكتروني الرسمي — الدفع عند الاستلام'}
+            <h1 class="text-base sm:text-xl font-black bg-gradient-to-l from-red-600 to-rose-500 bg-clip-text text-transparent leading-tight truncate">${displayStoreName}</h1>
+            <p class="text-[11px] text-slate-500 font-semibold truncate">
+              ${shopState.activeRep ? `🌸 بإشراف المندوبة: ${shopState.activeRep.name}` : '✨ المتجر الإلكتروني الرسمي — الدفع عند الاستلام'}
             </p>
           </div>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
-          <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold border border-emerald-200">
+          <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-extrabold border border-emerald-200 transition-colors">
             <span>💬 واتساب</span>
           </a>
-          <button onclick="openShopCheckoutModal()" class="px-3.5 py-2 rounded-xl ${cartCount > 0 ? 'bg-red-600 hover:bg-red-700 text-white shadow-md' : 'bg-slate-100 text-slate-800'} font-extrabold text-xs flex items-center gap-1.5 transition-all">
+          <button onclick="openShopCheckoutModal()" class="px-4 py-2 rounded-2xl ${cartCount > 0 ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-md shadow-red-500/20' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} font-extrabold text-xs flex items-center gap-1.5 transition-all">
             <span>🛒</span>
             <span>السلة</span>
             <span class="${cartCount > 0 ? 'bg-white text-red-600' : 'bg-slate-300 text-slate-800'} text-[11px] px-1.5 py-0.5 rounded-full font-black">${cartCount}</span>
@@ -791,13 +827,17 @@ function renderShop() {
       </div>
     </header>
 
-    <!-- Animated Product Showcase Banner (شريط إعلاني متحرك لمنتجات المتجر واحدة تلو الأخرى) -->
+    <!-- Animated Product Showcase Banner (2s Auto-Slider under Header) -->
     ${bannerProduct ? `
-      <section class="bg-gradient-to-br from-slate-900 via-red-950 to-slate-900 text-white py-4 sm:py-5 px-4 border-b border-slate-800">
-        <div class="max-w-6xl mx-auto">
-          <div class="relative bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-3.5 sm:p-5 flex flex-col sm:flex-row items-center gap-4 shadow-xl overflow-hidden">
+      <section class="relative bg-gradient-to-br from-slate-950 via-rose-950 to-slate-900 text-white py-5 sm:py-7 px-4 overflow-hidden">
+        <!-- Decorative Ambient Glows -->
+        <div class="pointer-events-none absolute -top-20 -right-20 w-72 h-72 rounded-full bg-rose-600/25 blur-3xl"></div>
+        <div class="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-amber-500/20 blur-3xl"></div>
+
+        <div class="relative max-w-6xl mx-auto">
+          <div class="relative bg-white/10 backdrop-blur-xl border border-white/15 rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row items-center gap-5 shadow-2xl overflow-hidden">
             <!-- Product Image Stage -->
-            <div class="relative w-full sm:w-56 h-48 sm:h-44 bg-white rounded-2xl overflow-hidden shrink-0 flex items-center justify-center p-1.5 shadow-md">
+            <div class="relative w-full sm:w-64 h-52 sm:h-48 bg-white rounded-2xl overflow-hidden shrink-0 flex items-center justify-center p-2 shadow-xl ring-1 ring-white/30">
               <img
                 id="shop-banner-img"
                 src="${bannerImgs[0] || bannerProduct.image}"
@@ -805,27 +845,33 @@ function renderShop() {
                 onclick="openShopLightbox('${bannerProduct.id}')"
                 class="w-full h-full object-contain cursor-pointer transition-opacity duration-300"
               />
-              <span id="shop-banner-cat" class="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-lg shadow">
+              <span id="shop-banner-cat" class="absolute top-2.5 right-2.5 bg-slate-900/85 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg shadow">
                 ${bannerProduct.category || 'منتج مميز'}
               </span>
+              ${activeDiscPct > 0 ? `
+                <span class="absolute top-2.5 left-2.5 bg-gradient-to-r from-red-600 to-rose-500 text-white text-[11px] font-black px-2.5 py-0.5 rounded-lg shadow-md">
+                  -${activeDiscPct}%
+                </span>
+              ` : ''}
             </div>
 
             <!-- Product Info & CTA -->
-            <div class="flex-1 text-center sm:text-right space-y-2 min-w-0 w-full">
-              <div class="inline-flex items-center gap-1.5 bg-amber-400/20 text-amber-200 border border-amber-300/30 px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+            <div class="flex-1 text-center sm:text-right space-y-2.5 min-w-0 w-full">
+              <div class="inline-flex items-center gap-1.5 bg-amber-400/20 text-amber-200 border border-amber-300/30 px-3 py-1 rounded-full text-[11px] font-extrabold">
                 <span>✨</span>
-                <span>عروض ${displayStoreName} — الدفع عند الاستلام</span>
+                <span>${activeDiscPct > 0 ? `تخفيض ${activeDiscPct}% في ${displayStoreName}` : `تشكيلة ${displayStoreName} المميزة`}</span>
               </div>
-              <h2 id="shop-banner-name" class="text-base sm:text-xl font-black text-white leading-snug line-clamp-2">${bannerProduct.name}</h2>
+              <h2 id="shop-banner-name" class="text-lg sm:text-2xl font-black text-white leading-snug line-clamp-2">${bannerProduct.name}</h2>
               <div class="flex items-center justify-center sm:justify-start gap-3 flex-wrap pt-1">
-                <span id="shop-banner-price" class="text-xl sm:text-2xl font-black text-amber-300">${bannerPrice.toLocaleString()} دج</span>
-                <span class="text-[11px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-0.5 rounded-full font-bold">🚚 توصيل سريع لـ 58 ولاية</span>
+                <span id="shop-banner-price" class="text-2xl sm:text-3xl font-black text-amber-300">${bannerPrice.toLocaleString()} دج</span>
+                <span id="shop-banner-orig-price" class="${activeDiscPct > 0 ? '' : 'hidden'} text-sm sm:text-base text-slate-300 line-through font-bold">${bannerOrigPrice.toLocaleString()} دج</span>
+                <span class="text-[11px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-1 rounded-full font-bold">🚚 توصيل سريع لـ 58 ولاية</span>
               </div>
-              <div class="flex items-center justify-center sm:justify-start gap-2 pt-1.5">
-                <button id="shop-banner-buy-btn" type="button" onclick="shopAddToCart('${bannerProduct.id}', true)" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-md transition-all">
+              <div class="flex items-center justify-center sm:justify-start gap-2.5 pt-1.5">
+                <button id="shop-banner-buy-btn" type="button" onclick="shopAddToCart('${bannerProduct.id}', true)" class="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs shadow-lg shadow-red-600/30 transition-all active:scale-95">
                   ⚡ اطلب الآن
                 </button>
-                <button id="shop-banner-view-btn" type="button" onclick="openShopLightbox('${bannerProduct.id}')" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all">
+                <button id="shop-banner-view-btn" type="button" onclick="openShopLightbox('${bannerProduct.id}')" class="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/20 transition-all">
                   🖼️ عرض الصور
                 </button>
               </div>
@@ -834,42 +880,46 @@ function renderShop() {
             <!-- Next / Prev Controls -->
             ${visibleProducts.length > 1 ? `
               <div class="flex sm:flex-col items-center gap-2 shrink-0">
-                <button type="button" onclick="stepShopBannerSlide(-1)" title="السابق" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center">‹</button>
-                <button type="button" onclick="stepShopBannerSlide(1)" title="التالي" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center">›</button>
+                <button type="button" onclick="stepShopBannerSlide(-1)" title="السابق" class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center transition-colors">‹</button>
+                <button type="button" onclick="stepShopBannerSlide(1)" title="التالي" class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/30 text-white font-black flex items-center justify-center transition-colors">›</button>
               </div>
             ` : ''}
           </div>
 
           ${visibleProducts.length > 1 ? `
-            <div id="shop-banner-dots" class="flex items-center justify-center gap-1.5 mt-3">
+            <div id="shop-banner-dots" class="flex items-center justify-center gap-1.5 mt-3.5">
               ${visibleProducts.map((_, i) => `
-                <button type="button" onclick="goToShopBannerSlide(${i})" aria-label="منتج ${i + 1}" class="h-2 rounded-full transition-all ${i === (shopState.bannerIndex % visibleProducts.length) ? 'w-6 bg-red-500' : 'w-2 bg-white/30 hover:bg-white/60'}"></button>
+                <button type="button" onclick="goToShopBannerSlide(${i})" aria-label="منتج ${i + 1}" class="h-2 rounded-full transition-all ${i === (shopState.bannerIndex % visibleProducts.length) ? 'w-7 bg-amber-400' : 'w-2 bg-white/30 hover:bg-white/60'}"></button>
               `).join('')}
             </div>
           ` : ''}
         </div>
       </section>
     ` : `
-      <!-- Fallback Trust Banner when no products yet -->
-      <section class="bg-gradient-to-r from-slate-900 via-red-900 to-slate-900 text-white py-6 px-4">
+      <section class="bg-gradient-to-r from-slate-950 via-rose-950 to-slate-900 text-white py-7 px-4">
         <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-right">
           <div>
             <h2 class="text-xl sm:text-2xl font-black">مرحباً بك في متجر ${displayStoreName} ✨</h2>
             <p class="text-xs sm:text-sm text-slate-200 mt-1">توصيل سريع إلى كافة الولايات (للمكتب أو لباب المنزل) — الدفع عند الاستلام 💵</p>
           </div>
-          <div class="flex items-center gap-2 text-[11px] font-bold flex-wrap justify-center">
-            <span class="bg-white/15 px-3 py-1.5 rounded-full">🚚 توصيل سريع</span>
-            <span class="bg-white/15 px-3 py-1.5 rounded-full">💵 الدفع عند الاستلام</span>
-            <span class="bg-white/15 px-3 py-1.5 rounded-full">✅ جودة مضمونة</span>
-          </div>
         </div>
       </section>
     `}
 
+    <!-- Store Value / Trust Strip -->
+    <div class="bg-white border-b border-slate-100 py-3 px-4">
+      <div class="max-w-6xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-[11px] font-bold text-slate-700">
+        <div class="bg-slate-50 rounded-xl py-2 px-2.5 flex items-center justify-center gap-1.5"><span>🚚</span><span>توصيل لـ 58 ولاية</span></div>
+        <div class="bg-slate-50 rounded-xl py-2 px-2.5 flex items-center justify-center gap-1.5"><span>💵</span><span>الدفع عند الاستلام</span></div>
+        <div class="bg-slate-50 rounded-xl py-2 px-2.5 flex items-center justify-center gap-1.5"><span>✅</span><span>جودة عالية ومضمونة</span></div>
+        <div class="bg-slate-50 rounded-xl py-2 px-2.5 flex items-center justify-center gap-1.5"><span>⚡</span><span>تأكيد سريع للطلبات</span></div>
+      </div>
+    </div>
+
     <!-- Main Catalog -->
     <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1 space-y-5">
       <!-- Search & Category Filter -->
-      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+      <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
         <div class="relative">
           <input
             type="text"
@@ -877,17 +927,17 @@ function renderShop() {
             value="${shopState.searchQuery.replace(/"/g, '&quot;')}"
             oninput="onShopSearchInput(this.value)"
             placeholder="🔍 ابحث عن المنتج الذي تريده..."
-            class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 pr-9 outline-none focus:border-red-600"
+            class="w-full text-xs bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pr-10 outline-none focus:border-rose-500 focus:bg-white transition-all"
           />
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-3"></i>
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5"></i>
         </div>
 
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button onclick="setShopCategory('all')" class="px-3 py-1.5 rounded-xl text-xs font-bold ${shopState.categoryFilter === 'all' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button onclick="setShopCategory('all')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === 'all' ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
             الكل (${visibleProducts.length})
           </button>
           ${categories.map(([cat, cnt]) => `
-            <button onclick="setShopCategory('${cat.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl text-xs font-bold ${shopState.categoryFilter === cat ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
+            <button onclick="setShopCategory('${cat.replace(/'/g, "\\'")}')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === cat ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
               ${cat} (${cnt})
             </button>
           `).join('')}
@@ -903,47 +953,56 @@ function renderShop() {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           ${filtered.map(p => {
             const price = getShopProductPrice(p);
+            const origPrice = getShopOriginalPrice(p);
             const inCart = getShopCartQty(p.id);
             const imgs = getShopProductImages(p);
             return `
-              <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+              <div class="group bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between">
                 <div>
-                  <div class="relative h-56 sm:h-60 bg-white border-b border-slate-100 overflow-hidden flex items-center justify-center">
-                    <img id="shop-img-${p.id}" src="${imgs[0]}" onclick="openShopLightbox('${p.id}')" class="w-full h-full object-contain cursor-pointer" alt="${p.name}" />
-                    <span class="absolute top-3 right-3 bg-slate-900/75 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg">${p.category || 'عام'}</span>
-                    ${imgs.length > 1 ? `<button type="button" onclick="openShopLightbox('${p.id}')" class="absolute top-3 left-3 bg-slate-900/75 text-white text-[10px] font-bold px-2 py-0.5 rounded-lg">🖼️ ${imgs.length} صور</button>` : ''}
+                  <div class="relative h-60 bg-white border-b border-slate-100 overflow-hidden flex items-center justify-center p-2">
+                    <img id="shop-img-${p.id}" src="${imgs[0]}" onclick="openShopLightbox('${p.id}')" class="w-full h-full object-contain cursor-pointer group-hover:scale-105 transition-transform duration-300" alt="${p.name}" />
+                    <span class="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2.5 py-1 rounded-xl">${p.category || 'عام'}</span>
+                    ${activeDiscPct > 0 ? `
+                      <span class="absolute bottom-3 right-3 bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-black px-2.5 py-1 rounded-xl shadow-md">
+                        🏷️ تخفيض -${activeDiscPct}%
+                      </span>
+                    ` : ''}
+                    ${imgs.length > 1 ? `<button type="button" onclick="openShopLightbox('${p.id}')" class="absolute top-3 left-3 bg-slate-900/80 text-white text-[10px] font-bold px-2.5 py-1 rounded-xl">🖼️ ${imgs.length} صور</button>` : ''}
                   </div>
                   ${imgs.length > 1 ? `
-                    <div class="flex gap-1.5 px-3 pt-2.5 overflow-x-auto">
-                      ${imgs.map(src => `<img src="${src}" onclick="document.getElementById('shop-img-${p.id}').src='${src}'" class="w-11 h-11 rounded-lg object-cover border border-slate-200 hover:border-red-500 cursor-pointer shrink-0" />`).join('')}
+                    <div class="flex gap-1.5 px-3.5 pt-2.5 overflow-x-auto">
+                      ${imgs.map(src => `<img src="${src}" onclick="document.getElementById('shop-img-${p.id}').src='${src}'" class="w-11 h-11 rounded-xl object-cover border-2 border-slate-100 hover:border-rose-500 cursor-pointer shrink-0 transition-colors" />`).join('')}
                     </div>
                   ` : ''}
                   <div class="p-4 space-y-2">
-                    <h3 class="font-extrabold text-slate-900 text-sm">${p.name}</h3>
-                    <p class="text-xs text-slate-500 line-clamp-2">${p.description || 'منتج عالي الجودة متوفر الآن للتوصيل الفوري.'}</p>
-                    <div class="flex items-center justify-between pt-2">
-                      <span class="text-lg font-black text-red-600">${price.toLocaleString()} <span class="text-xs font-bold">دج</span></span>
-                      <span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">متوفر الآن ✅</span>
+                    <h3 class="font-black text-slate-900 text-sm sm:text-base leading-snug">${p.name}</h3>
+                    <p class="text-xs text-slate-500 line-clamp-2 leading-relaxed">${p.description || 'منتج عالي الجودة متوفر الآن للتوصيل الفوري.'}</p>
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <div class="flex items-baseline gap-2 flex-wrap">
+                        <span class="text-xl font-black text-red-600">${price.toLocaleString()} <span class="text-xs font-bold">دج</span></span>
+                        ${activeDiscPct > 0 ? `<span class="text-xs text-slate-400 line-through font-bold">${origPrice.toLocaleString()} دج</span>` : ''}
+                      </div>
+                      <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">متوفر ✅</span>
                     </div>
                   </div>
                 </div>
 
-                <div class="p-3 bg-slate-50 border-t border-slate-100">
+                <div class="p-3.5 bg-slate-50/80 border-t border-slate-100">
                   ${inCart > 0 ? `
-                    <div class="flex items-center justify-between bg-red-50 border border-red-200 rounded-2xl px-3 py-2 text-xs">
-                      <span class="font-bold text-red-800">🛒 في السلة (${inCart})</span>
+                    <div class="flex items-center justify-between bg-rose-50 border border-rose-200 rounded-2xl px-3 py-2 text-xs">
+                      <span class="font-bold text-rose-800">🛒 في السلة (${inCart})</span>
                       <div class="flex items-center gap-1.5">
-                        <button type="button" onclick="shopUpdateCartQty('${p.id}', -1)" class="w-7 h-7 rounded-lg bg-white border border-red-200 font-bold text-red-700">-</button>
-                        <button type="button" onclick="shopUpdateCartQty('${p.id}', 1)" class="w-7 h-7 rounded-lg bg-white border border-red-200 font-bold text-red-700">+</button>
-                        <button type="button" onclick="openShopCheckoutModal()" class="px-2.5 py-1.5 rounded-xl bg-red-600 text-white font-extrabold text-[11px]">إتمام الطلب</button>
+                        <button type="button" onclick="shopUpdateCartQty('${p.id}', -1)" class="w-7 h-7 rounded-xl bg-white border border-rose-200 font-bold text-rose-700">-</button>
+                        <button type="button" onclick="shopUpdateCartQty('${p.id}', 1)" class="w-7 h-7 rounded-xl bg-white border border-rose-200 font-bold text-rose-700">+</button>
+                        <button type="button" onclick="openShopCheckoutModal()" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-extrabold text-[11px] shadow-xs">إتمام الطلب</button>
                       </div>
                     </div>
                   ` : `
                     <div class="grid grid-cols-2 gap-2">
-                      <button type="button" onclick="shopAddToCart('${p.id}', false)" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">
+                      <button type="button" onclick="shopAddToCart('${p.id}', false)" class="py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all active:scale-95">
                         🛒 أضف للسلة
                       </button>
-                      <button type="button" onclick="shopAddToCart('${p.id}', true)" class="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs shadow-sm">
+                      <button type="button" onclick="shopAddToCart('${p.id}', true)" class="py-2.5 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-black text-xs shadow-md shadow-red-500/20 transition-all active:scale-95">
                         ⚡ اطلب الآن
                       </button>
                     </div>

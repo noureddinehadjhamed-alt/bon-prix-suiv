@@ -4802,6 +4802,20 @@ function openAdminOrderModal(prefillItems = null) {
           <input type="tel" id="ao-phone" required placeholder="هاتف الزبون" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono" />
           <input type="text" id="ao-address" required placeholder="العنوان التفصيلي" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5" />
 
+          <div class="p-3 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-3">
+            <div class="flex-1">
+              <label class="block font-extrabold text-rose-900 text-xs">🏷️ نسبة التخفيض للزبون (%):</label>
+              <span class="text-[10px] text-rose-700">تُخصم تلقائياً من مجموع المنتجات في هذه الطلبية</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <input type="number" id="ao-discount-pct" min="0" max="95" value="${(window.store.getStoreSettings && window.store.getStoreSettings().discountPercent) || 0}" oninput="aoUpdate()" class="w-20 bg-white border border-rose-300 rounded-xl p-2 font-black text-rose-700 text-center" />
+              <span class="font-black text-rose-700">%</span>
+            </div>
+          </div>
+          <div id="ao-discount-alert" class="hidden text-[11px] p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-center">
+            🎉 قيمة التخفيض المطبّق: <strong id="ao-discount-amount" class="text-rose-600">0 دج</strong>
+          </div>
+
           <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl flex justify-between font-bold">
             <span>إجمالي التحصيل: <span id="ao-total" class="text-blue-700">0 دج</span></span>
             <span>ربحك: <span id="ao-profit" class="text-emerald-700">0 دج</span></span>
@@ -4865,10 +4879,26 @@ function aoUpdate(wilayaChanged = false) {
     }
   });
 
+  const discPctEl = document.getElementById("ao-discount-pct");
+  const discPct = discPctEl ? Math.min(95, Math.max(0, parseFloat(discPctEl.value) || 0)) : 0;
+  const discAmount = discPct > 0 ? Math.round(totalSelling * (discPct / 100)) : 0;
+  const finalSelling = Math.max(0, totalSelling - discAmount);
+
+  const discAlert = document.getElementById("ao-discount-alert");
+  const discAmtEl = document.getElementById("ao-discount-amount");
+  if (discAlert && discAmtEl) {
+    if (discAmount > 0) {
+      discAlert.classList.remove("hidden");
+      discAmtEl.innerText = `-${discAmount.toLocaleString()} دج (${discPct}%)`;
+    } else {
+      discAlert.classList.add("hidden");
+    }
+  }
+
   const del = parseFloat(delEl.value) || 0;
   const subsidy = Math.max(0, stdFee - del);
-  const profit = (totalSelling - totalCost) - subsidy;
-  document.getElementById("ao-total").innerText = `${(totalSelling + del).toLocaleString()} دج`;
+  const profit = (finalSelling - totalCost) - subsidy;
+  document.getElementById("ao-total").innerText = `${(finalSelling + del).toLocaleString()} دج`;
   document.getElementById("ao-profit").innerText = `${profit.toLocaleString()} دج`;
 
   const subAlert = document.getElementById("ao-subsidy-alert");
@@ -4906,6 +4936,7 @@ function handleAdminSubmitOrder(e) {
       commune: document.getElementById("ao-commune").value,
       standardDeliveryFee: stdDelEl ? stdDelEl.value : 0,
       chargedDeliveryFee: document.getElementById("ao-delivery").value,
+      discountPercent: document.getElementById("ao-discount-pct") ? document.getElementById("ao-discount-pct").value : 0,
       customerName: document.getElementById("ao-name").value,
       customerPhone: document.getElementById("ao-phone").value,
       address: document.getElementById("ao-address").value,
@@ -5110,6 +5141,20 @@ function openStorefrontSettingsModal() {
             </div>
           </div>
 
+          <!-- Store-wide Percentage Discount (تخفيض المتجر بنسبة مئوية) -->
+          <div class="p-3.5 bg-gradient-to-l from-rose-50 to-amber-50 border border-rose-200 rounded-2xl space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <span class="font-black text-rose-900 block">🏷️ نسبة التخفيض في المتجر العام (%):</span>
+                <span class="text-[10px] text-rose-700 block">تُطبّق تلقائياً لكل من يشتري من متجرك وتظهر كعرض تخفيض مع السعر القديم مشطوباً، كما تُستخدم افتراضياً عند إضافة طلبية مباشرة.</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <input type="number" id="st-discount-pct" min="0" max="95" value="${settings.discountPercent || 0}" class="w-20 bg-white border-2 border-rose-300 rounded-xl p-2 font-black text-rose-700 text-center text-sm" />
+                <span class="font-black text-rose-700 text-sm">%</span>
+              </div>
+            </div>
+          </div>
+
           <!-- Footer About & Social Links -->
           <div class="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-2.5">
             <span class="font-bold text-slate-900 block">📋 معلومات أسفل صفحة المتجر (من نحن وصفحات التواصل):</span>
@@ -5165,6 +5210,7 @@ function handleSaveStoreSettings(e) {
     facebookUrl: document.getElementById("st-facebook").value,
     instagramUrl: document.getElementById("st-instagram").value,
     tiktokUrl: document.getElementById("st-tiktok").value,
+    discountPercent: document.getElementById("st-discount-pct") ? document.getElementById("st-discount-pct").value : 0,
     fbPixelId: document.getElementById("st-fb-pixel").value,
     tiktokPixelId: document.getElementById("st-tt-pixel").value
   });
