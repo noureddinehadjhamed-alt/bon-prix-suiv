@@ -1041,6 +1041,8 @@ class Store {
     const storePrice = (product.storePrice !== undefined && product.storePrice !== "")
       ? parseFloat(product.storePrice)
       : basePrice;
+    const rawPrdDisc = parseFloat(product.discountPercent) || 0;
+    const discountPercent = Math.min(95, Math.max(0, isNaN(rawPrdDisc) ? 0 : rawPrdDisc));
     const defaultImg = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=300&q=80";
 
     let images = Array.isArray(product.images)
@@ -1057,6 +1059,7 @@ class Store {
       costPrice,
       basePrice,
       storePrice,
+      discountPercent,
       stock: parseInt(product.stock) || 0,
       unlimitedStock: Boolean(product.unlimitedStock),
       minStockAlert: parseInt(product.minStockAlert) || 5,
@@ -1089,6 +1092,9 @@ class Store {
       costPrice: updates.costPrice !== undefined ? parseFloat(updates.costPrice) : p.costPrice,
       basePrice: updates.basePrice !== undefined ? parseFloat(updates.basePrice) : p.basePrice,
       storePrice: updates.storePrice !== undefined && updates.storePrice !== "" ? parseFloat(updates.storePrice) : (p.storePrice ?? p.basePrice),
+      discountPercent: updates.discountPercent !== undefined
+        ? Math.min(95, Math.max(0, parseFloat(updates.discountPercent) || 0))
+        : (parseFloat(p.discountPercent) || 0),
       stock: updates.stock !== undefined ? parseInt(updates.stock) : p.stock,
       unlimitedStock: updates.unlimitedStock !== undefined ? Boolean(updates.unlimitedStock) : Boolean(p.unlimitedStock),
       minStockAlert: updates.minStockAlert !== undefined ? parseInt(updates.minStockAlert) : p.minStockAlert,
@@ -1132,6 +1138,17 @@ class Store {
     this._saveLocalCache();
     this.notifyListeners();
     this.deleteProductFromCloud(id);
+  }
+
+  setProductDiscount(id, discountPercent) {
+    const p = this.getProductById(id);
+    if (!p) return false;
+    const clean = Math.min(95, Math.max(0, parseFloat(discountPercent) || 0));
+    p.discountPercent = clean;
+    this._saveLocalCache();
+    this.notifyListeners();
+    this.syncProductToCloud(p);
+    return true;
   }
 
   // --- Delivery Rates Logic (Set by Store Owner: Home & Desk/Office) ---

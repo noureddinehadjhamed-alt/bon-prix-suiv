@@ -62,42 +62,59 @@ function getShopActiveDiscountPercent() {
   return (cfg.pct > 0 && cfg.mode === "always") ? cfg.pct : 0;
 }
 
-function getShopPromoBannerText() {
-  const cfg = getShopDiscountConfig();
-  if (cfg.pct <= 0) return "";
-  if (cfg.mode === "qty_only") {
-    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% تلقائياً عند شراء ${cfg.minQty} منتجات أو أكثر! 🎁`;
-  }
-  if (cfg.mode === "amount_only") {
-    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% تلقائياً عند الشراء بمبلغ ${cfg.minAmount.toLocaleString()} دج أو أكثر! 🎁`;
-  }
-  if (cfg.mode === "both") {
-    return `🔥 عرض خاص! احصل على تخفيض ${cfg.pct}% عند شراء ${cfg.minQty} منتجات فأكثر وبمبلغ ${cfg.minAmount.toLocaleString()} دج فأكثر! 🎁`;
-  }
-  return `🔥 عرض خاص لفترة محدودة! تخفيض ${cfg.pct}% تلقائياً على جميع منتجات المتجر — اطلب الآن! 🎁`;
+// Per-product discount % (product's own discount takes priority, else store-wide 'always' discount)
+function getShopItemDiscountPercent(p) {
+  if (shopState.activeRep) return 0;
+  const prdDisc = p ? Math.min(95, Math.max(0, parseFloat(p.discountPercent) || 0)) : 0;
+  if (prdDisc > 0) return prdDisc;
+  return getShopActiveDiscountPercent();
 }
 
-function evaluateShopCartDiscount(totalQty, rawSubtotal) {
+function getShopPromoBannerText() {
+  const parts = [];
+  if (!shopState.activeRep) {
+    const discItems = getShopVisibleProducts().filter(p => (parseFloat(p.discountPercent) || 0) > 0);
+    if (discItems.length > 0) {
+      const maxPct = Math.max(...discItems.map(p => parseFloat(p.discountPercent) || 0));
+      parts.push(`🏷️ تخفيضات تصل إلى ${maxPct}% على ${discItems.length} منتجات مختارة!`);
+    }
+  }
   const cfg = getShopDiscountConfig();
-  if (cfg.pct <= 0) {
-    return { eligible: false, configuredPct: 0, appliedPct: 0, discountAmount: 0, finalSubtotal: rawSubtotal, missingQty: 0, missingAmount: 0, mode: cfg.mode };
+  if (cfg.pct > 0) {
+    if (cfg.mode === "qty_only") {
+      parts.push(`🔥 تخفيض ${cfg.pct}% تلقائياً عند شراء ${cfg.minQty} منتجات أو أكثر!`);
+    } else if (cfg.mode === "amount_only") {
+      parts.push(`🔥 تخفيض ${cfg.pct}% تلقائياً عند الشراء بمبلغ ${cfg.minAmount.toLocaleString()} دج أو أكثر!`);
+    } else if (cfg.mode === "both") {
+      parts.push(`🔥 تخفيض ${cfg.pct}% عند شراء ${cfg.minQty} منتجات فأكثر وبمبلغ ${cfg.minAmount.toLocaleString()} دج فأكثر!`);
+    } else {
+      parts.push(`🔥 تخفيض ${cfg.pct}% على جميع منتجات المتجر!`);
+    }
+  }
+  return parts.join("   |   ");
+}
+
+function evaluateShopCartDiscount(totalQty, itemsDiscountedSubtotal) {
+  const cfg = getShopDiscountConfig();
+  if (cfg.pct <= 0 || cfg.mode === "always") {
+    return { eligible: false, configuredPct: 0, appliedPct: 0, discountAmount: 0, finalSubtotal: itemsDiscountedSubtotal, missingQty: 0, missingAmount: 0, mode: cfg.mode };
   }
   const qtyOk = cfg.minQty <= 0 || totalQty >= cfg.minQty;
-  const amtOk = cfg.minAmount <= 0 || rawSubtotal >= cfg.minAmount;
+  const amtOk = cfg.minAmount <= 0 || itemsDiscountedSubtotal >= cfg.minAmount;
   let eligible = true;
   if (cfg.mode === "qty_only") eligible = qtyOk;
   else if (cfg.mode === "amount_only") eligible = amtOk;
   else if (cfg.mode === "both") eligible = qtyOk && amtOk;
 
-  const discountAmount = eligible ? Math.round(rawSubtotal * (cfg.pct / 100)) : 0;
+  const discountAmount = eligible ? Math.round(itemsDiscountedSubtotal * (cfg.pct / 100)) : 0;
   return {
     eligible,
     configuredPct: cfg.pct,
     appliedPct: eligible ? cfg.pct : 0,
     discountAmount,
-    finalSubtotal: Math.max(0, rawSubtotal - discountAmount),
+    finalSubtotal: Math.max(0, itemsDiscountedSubtotal - discountAmount),
     missingQty: (cfg.mode === "qty_only" || cfg.mode === "both") ? Math.max(0, cfg.minQty - totalQty) : 0,
-    missingAmount: (cfg.mode === "amount_only" || cfg.mode === "both") ? Math.max(0, cfg.minAmount - rawSubtotal) : 0,
+    missingAmount: (cfg.mode === "amount_only" || cfg.mode === "both") ? Math.max(0, cfg.minAmount - itemsDiscountedSubtotal) : 0,
     mode: cfg.mode
   };
 }
@@ -120,7 +137,7 @@ function getShopOriginalPrice(p) {
 
 function getShopProductPrice(p) {
   const orig = getShopOriginalPrice(p);
-  const discPct = getShopActiveDiscountPercent();
+  const discPct = getShopItemDiscountPercent(p);
   if (discPct > 0) {
     return Math.max(0, Math.round(orig * (1 - discPct / 100)));
   }
@@ -343,7 +360,7 @@ function updateShopBannerSlideDom() {
   const imgs = getShopProductImages(p);
   const price = getShopProductPrice(p);
   const origPrice = getShopOriginalPrice(p);
-  const discPct = getShopActiveDiscountPercent();
+  const discPct = getShopItemDiscountPercent(p);
 
   const imgEl = document.getElementById("shop-banner-img");
   const catEl = document.getElementById("shop-banner-cat");
@@ -534,7 +551,7 @@ function openShopCheckoutModal() {
     .filter(it => it.product);
 
   const totalCartQty = resolved.reduce((s, it) => s + it.quantity, 0);
-  const rawProductsSubtotal = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
+  const rawProductsSubtotal = resolved.reduce((s, it) => s + (getShopProductPrice(it.product) * it.quantity), 0);
   const discEval = evaluateShopCartDiscount(totalCartQty, rawProductsSubtotal);
   const productsSubtotal = discEval.finalSubtotal;
 
@@ -704,14 +721,15 @@ async function handleShopCheckoutSubmit(e) {
 
     const isRepOrder = Boolean(shopState.activeRep);
     const totalQuantity = resolved.reduce((s, it) => s + it.quantity, 0);
+    const totalAfterItemDiscounts = resolved.reduce((s, it) => s + (getShopProductPrice(it.product) * it.quantity), 0);
     const totalOrigSelling = resolved.reduce((s, it) => s + (getShopOriginalPrice(it.product) * it.quantity), 0);
-    const discEval = evaluateShopCartDiscount(totalQuantity, totalOrigSelling);
-    const activeDiscPct = discEval.appliedPct;
-    const discountAmount = discEval.discountAmount;
+    const discEval = evaluateShopCartDiscount(totalQuantity, totalAfterItemDiscounts);
+    const activeDiscPct = discEval.appliedPct || getShopActiveDiscountPercent();
+    const discountAmount = Math.max(0, totalOrigSelling - discEval.finalSubtotal);
 
     const items = resolved.map(it => {
-      const origUnit = getShopOriginalPrice(it.product);
-      const effUnit = activeDiscPct > 0 ? Math.max(0, Math.round(origUnit * (1 - activeDiscPct / 100))) : origUnit;
+      const unitAfterItemDisc = getShopProductPrice(it.product);
+      const effUnit = discEval.appliedPct > 0 ? Math.max(0, Math.round(unitAfterItemDisc * (1 - discEval.appliedPct / 100))) : unitAfterItemDisc;
       return {
         productId: it.product.id,
         productName: it.product.name,
@@ -845,9 +863,12 @@ function renderShop() {
   const categories = Array.from(categoriesMap.entries());
 
   const q = shopState.searchQuery.trim().toLowerCase();
+  const discountedCount = visibleProducts.filter(p => getShopItemDiscountPercent(p) > 0).length;
   const filtered = visibleProducts.filter(p => {
     const c = (p.category || "عام").trim() || "عام";
-    const matchCat = shopState.categoryFilter === "all" || c === shopState.categoryFilter;
+    const matchCat = shopState.categoryFilter === "all"
+      ? true
+      : (shopState.categoryFilter === "__discounted__" ? getShopItemDiscountPercent(p) > 0 : c === shopState.categoryFilter);
     const matchQ = !q || (p.name && p.name.toLowerCase().includes(q)) || c.toLowerCase().includes(q) || (p.description && p.description.toLowerCase().includes(q));
     return matchCat && matchQ;
   });
@@ -863,6 +884,7 @@ function renderShop() {
   const bannerImgs = bannerProduct ? getShopProductImages(bannerProduct) : [];
   const bannerPrice = bannerProduct ? getShopProductPrice(bannerProduct) : 0;
   const bannerOrigPrice = bannerProduct ? getShopOriginalPrice(bannerProduct) : 0;
+  const bannerDiscPct = bannerProduct ? getShopItemDiscountPercent(bannerProduct) : 0;
 
   root.innerHTML = `
     <!-- Promotional Discount Top Strip (when Owner sets a % discount with or without conditions) -->
@@ -921,9 +943,9 @@ function renderShop() {
               <span id="shop-banner-cat" class="absolute top-2.5 right-2.5 bg-slate-900/85 text-white text-[10px] font-bold px-2.5 py-0.5 rounded-lg shadow">
                 ${bannerProduct.category || 'منتج مميز'}
               </span>
-              ${activeDiscPct > 0 ? `
+              ${bannerDiscPct > 0 ? `
                 <span class="absolute top-2.5 left-2.5 bg-gradient-to-r from-red-600 to-rose-500 text-white text-[11px] font-black px-2.5 py-0.5 rounded-lg shadow-md">
-                  -${activeDiscPct}%
+                  -${bannerDiscPct}%
                 </span>
               ` : ''}
             </div>
@@ -932,12 +954,12 @@ function renderShop() {
             <div class="flex-1 text-center sm:text-right space-y-2.5 min-w-0 w-full">
               <div class="inline-flex items-center gap-1.5 bg-amber-400/20 text-amber-200 border border-amber-300/30 px-3 py-1 rounded-full text-[11px] font-extrabold">
                 <span>✨</span>
-                <span>${activeDiscPct > 0 ? `تخفيض ${activeDiscPct}% في ${displayStoreName}` : `تشكيلة ${displayStoreName} المميزة`}</span>
+                <span>${bannerDiscPct > 0 ? `تخفيض ${bannerDiscPct}% في ${displayStoreName}` : `تشكيلة ${displayStoreName} المميزة`}</span>
               </div>
               <h2 id="shop-banner-name" class="text-lg sm:text-2xl font-black text-white leading-snug line-clamp-2">${bannerProduct.name}</h2>
               <div class="flex items-center justify-center sm:justify-start gap-3 flex-wrap pt-1">
                 <span id="shop-banner-price" class="text-2xl sm:text-3xl font-black text-amber-300">${bannerPrice.toLocaleString()} دج</span>
-                <span id="shop-banner-orig-price" class="${activeDiscPct > 0 ? '' : 'hidden'} text-sm sm:text-base text-slate-300 line-through font-bold">${bannerOrigPrice.toLocaleString()} دج</span>
+                <span id="shop-banner-orig-price" class="${bannerDiscPct > 0 ? '' : 'hidden'} text-sm sm:text-base text-slate-300 line-through font-bold">${bannerOrigPrice.toLocaleString()} دج</span>
                 <span class="text-[11px] bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-1 rounded-full font-bold">🚚 توصيل سريع لـ 58 ولاية</span>
               </div>
               <div class="flex items-center justify-center sm:justify-start gap-2.5 pt-1.5">
@@ -1009,6 +1031,11 @@ function renderShop() {
           <button onclick="setShopCategory('all')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === 'all' ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
             الكل (${visibleProducts.length})
           </button>
+          ${discountedCount > 0 ? `
+            <button onclick="setShopCategory('__discounted__')" class="px-3.5 py-1.5 rounded-2xl text-xs font-black transition-all ${shopState.categoryFilter === '__discounted__' ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-sm' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'}">
+              🏷️ التخفيضات (${discountedCount})
+            </button>
+          ` : ''}
           ${categories.map(([cat, cnt]) => `
             <button onclick="setShopCategory('${cat.replace(/'/g, "\\'")}')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === cat ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
               ${cat} (${cnt})
@@ -1027,17 +1054,18 @@ function renderShop() {
           ${filtered.map(p => {
             const price = getShopProductPrice(p);
             const origPrice = getShopOriginalPrice(p);
+            const itemDiscPct = getShopItemDiscountPercent(p);
             const inCart = getShopCartQty(p.id);
             const imgs = getShopProductImages(p);
             return `
-              <div class="group bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between">
+              <div class="group bg-white rounded-3xl border ${itemDiscPct > 0 ? 'border-rose-200 ring-1 ring-rose-100' : 'border-slate-200/80'} overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between">
                 <div>
                   <div class="relative h-60 bg-white border-b border-slate-100 overflow-hidden flex items-center justify-center p-2">
                     <img id="shop-img-${p.id}" src="${imgs[0]}" onclick="openShopLightbox('${p.id}')" class="w-full h-full object-contain cursor-pointer group-hover:scale-105 transition-transform duration-300" alt="${p.name}" />
                     <span class="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-xs text-white text-[10px] font-bold px-2.5 py-1 rounded-xl">${p.category || 'عام'}</span>
-                    ${activeDiscPct > 0 ? `
+                    ${itemDiscPct > 0 ? `
                       <span class="absolute bottom-3 right-3 bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-black px-2.5 py-1 rounded-xl shadow-md">
-                        🏷️ تخفيض -${activeDiscPct}%
+                        🏷️ تخفيض -${itemDiscPct}%
                       </span>
                     ` : ''}
                     ${imgs.length > 1 ? `<button type="button" onclick="openShopLightbox('${p.id}')" class="absolute top-3 left-3 bg-slate-900/80 text-white text-[10px] font-bold px-2.5 py-1 rounded-xl">🖼️ ${imgs.length} صور</button>` : ''}
@@ -1053,7 +1081,7 @@ function renderShop() {
                     <div class="flex items-center justify-between pt-2 border-t border-slate-100">
                       <div class="flex items-baseline gap-2 flex-wrap">
                         <span class="text-xl font-black text-red-600">${price.toLocaleString()} <span class="text-xs font-bold">دج</span></span>
-                        ${activeDiscPct > 0 ? `<span class="text-xs text-slate-400 line-through font-bold">${origPrice.toLocaleString()} دج</span>` : ''}
+                        ${itemDiscPct > 0 ? `<span class="text-xs text-slate-400 line-through font-bold">${origPrice.toLocaleString()} دج</span>` : ''}
                       </div>
                       <span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">متوفر ✅</span>
                     </div>

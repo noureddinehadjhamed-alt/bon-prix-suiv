@@ -330,6 +330,9 @@ function renderApp() {
 
   // 4. Authenticated & Approved User -> Show role-specific interface ONLY!
   root.innerHTML = `
+    <!-- Top Active Discounts Banner (لافتة التخفيضات في أعلى صفحة التطبيق) -->
+    ${renderTopDiscountAnnouncementBanner(currentUser)}
+
     <!-- Top Header with User Info & Logout -->
     ${renderHeader(currentUser)}
 
@@ -830,6 +833,56 @@ function handleGoogleLoginSubmit(e, mode = "rep") {
   } catch (err) {
     alert(err.message);
   }
+}
+
+function renderTopDiscountAnnouncementBanner(currentUser) {
+  const settings = window.store.getStoreSettings ? window.store.getStoreSettings() : {};
+  const products = window.store.getProducts ? window.store.getProducts() : [];
+  const discountedProducts = products.filter(p => (parseFloat(p.discountPercent) || 0) > 0);
+  const storeDiscPct = parseFloat(settings.discountPercent) || 0;
+  const mode = settings.discountConditionMode || "always";
+  const minQty = parseInt(settings.discountMinQty) || 0;
+  const minAmount = parseFloat(settings.discountMinAmount) || 0;
+
+  if (discountedProducts.length === 0 && storeDiscPct <= 0) return "";
+
+  const parts = [];
+  if (discountedProducts.length > 0) {
+    const maxPct = Math.max(...discountedProducts.map(p => parseFloat(p.discountPercent) || 0));
+    const namesPreview = discountedProducts.slice(0, 3).map(p => `${p.name} (-${p.discountPercent}%)`).join(" • ");
+    parts.push(`🏷️ تخفيضات على ${discountedProducts.length} منتج (تصل إلى ${maxPct}%): ${namesPreview}${discountedProducts.length > 3 ? " ..." : ""}`);
+  }
+  if (storeDiscPct > 0) {
+    if (mode === "qty_only") {
+      parts.push(`🔥 تخفيض ${storeDiscPct}% عند شراء ${minQty} منتجات فأكثر`);
+    } else if (mode === "amount_only") {
+      parts.push(`🔥 تخفيض ${storeDiscPct}% عند الشراء بمبلغ ${minAmount.toLocaleString()} دج فأكثر`);
+    } else if (mode === "both") {
+      parts.push(`🔥 تخفيض ${storeDiscPct}% عند شراء ${minQty} منتجات فأكثر وبمبلغ ${minAmount.toLocaleString()} دج فأكثر`);
+    } else {
+      parts.push(`🔥 تخفيض عام ${storeDiscPct}% على جميع منتجات المتجر`);
+    }
+  }
+
+  return `
+    <div class="bg-gradient-to-r from-rose-600 via-red-600 to-amber-500 text-white px-3 py-2 text-[11px] sm:text-xs font-extrabold shadow-sm">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-1.5 text-center sm:text-right">
+        <div class="flex items-center justify-center sm:justify-start gap-2 flex-wrap">
+          ${parts.map(txt => `<span>${txt}</span>`).join('<span class="opacity-60 hidden sm:inline">|</span>')}
+        </div>
+        ${currentUser && currentUser.role === 'admin' ? `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="switchTab('products')" class="px-2.5 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-black transition-colors">
+              تخفيضات المنتجات
+            </button>
+            <button type="button" onclick="openStorefrontSettingsModal()" class="px-2.5 py-0.5 rounded-lg bg-white text-red-700 hover:bg-rose-50 text-[10px] font-black transition-colors">
+              إعدادات التخفيض
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
 }
 
 // ==========================================
@@ -1670,6 +1723,11 @@ function renderAdminProducts() {
                     🖼️ ${p.images.length} صور
                   </button>
                 ` : ''}
+                ${(parseFloat(p.discountPercent) || 0) > 0 ? `
+                  <span class="absolute bottom-2.5 left-2.5 bg-gradient-to-r from-red-600 to-rose-500 text-white text-[11px] font-black px-2 py-0.5 rounded-lg shadow">
+                    🏷️ تخفيض -${p.discountPercent}%
+                  </span>
+                ` : ''}
                 <span class="absolute bottom-2.5 right-2.5 text-xs font-bold px-2.5 py-1 rounded-lg ${
                   p.unlimitedStock
                     ? 'bg-blue-600 text-white'
@@ -1742,6 +1800,9 @@ function renderAdminProducts() {
                 </div>
 
                 <div class="flex items-center gap-1">
+                  <button onclick="quickSetProductDiscount('${p.id}')" title="تحديد نسبة تخفيض لهذا المنتج" class="px-2 py-1 rounded-lg text-[11px] font-extrabold transition-colors ${(parseFloat(p.discountPercent) || 0) > 0 ? 'bg-rose-600 text-white hover:bg-rose-700' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}">
+                    🏷️ ${(parseFloat(p.discountPercent) || 0) > 0 ? `-${p.discountPercent}%` : 'تخفيض'}
+                  </button>
                   <button onclick="openEditProductModal('${p.id}')" title="تعديل المنتج والأسعار" class="p-1.5 text-slate-500 hover:text-red-600 rounded-lg hover:bg-red-50">
                     <i data-lucide="edit-3" class="w-4 h-4"></i>
                   </button>
@@ -3330,16 +3391,32 @@ function openAddProductModal() {
               </div>
             </div>
 
-            <div>
-              <label class="block font-bold text-slate-700 mb-1">
-                سعر البيع في المتجر العام للزبون (دج - اختياري):
-              </label>
-              <input
-                type="number"
-                id="prd-store-price"
-                placeholder="اتركه فارغاً لاستخدام السعر المرجعي"
-                class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-bold text-blue-700 focus:border-red-600"
-              />
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">
+                  سعر البيع في المتجر العام (دج):
+                </label>
+                <input
+                  type="number"
+                  id="prd-store-price"
+                  placeholder="اتركه فارغاً للمرجعي"
+                  class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-bold text-blue-700 focus:border-red-600"
+                />
+              </div>
+              <div>
+                <label class="block font-bold text-rose-800 mb-1">
+                  🏷️ تخفيض هذا المنتج (%):
+                </label>
+                <input
+                  type="number"
+                  id="prd-discount-pct"
+                  min="0"
+                  max="95"
+                  value="0"
+                  placeholder="0"
+                  class="w-full bg-white border border-rose-200 rounded-xl p-2.5 outline-none font-black text-rose-700 focus:border-rose-600"
+                />
+              </div>
             </div>
 
             <div class="p-2.5 bg-white rounded-xl border border-red-100 flex items-center justify-between">
@@ -3526,6 +3603,7 @@ function handleSaveProduct(e) {
   const basePrice = document.getElementById("prd-base-price").value;
   const storePriceEl = document.getElementById("prd-store-price");
   const storePrice = storePriceEl ? storePriceEl.value : "";
+  const discountPercent = document.getElementById("prd-discount-pct") ? document.getElementById("prd-discount-pct").value : 0;
   const stock = document.getElementById("prd-stock").value;
   const unlimitedStock = document.getElementById("prd-unlimited-stock") ? document.getElementById("prd-unlimited-stock").checked : false;
   const category = document.getElementById("prd-category").value || "عام";
@@ -3536,7 +3614,7 @@ function handleSaveProduct(e) {
   const image = images[0] || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=300&q=80";
   const description = document.getElementById("prd-desc").value;
 
-  window.store.addProduct({ name, costPrice, basePrice, storePrice, stock, unlimitedStock, category, minStockAlert, image, images: images.length ? images : [image], description });
+  window.store.addProduct({ name, costPrice, basePrice, storePrice, discountPercent, stock, unlimitedStock, category, minStockAlert, image, images: images.length ? images : [image], description });
   modalProductImages = [];
   closeModal();
   showToast(`تمت إضافة المنتج للمخزون مع ${Math.max(1, images.length)} صورة بنجاح ✨`);
@@ -3576,9 +3654,15 @@ function openEditProductModal(id) {
                 <input type="number" id="edit-prd-base" value="${p.basePrice}" required class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-extrabold text-red-700" />
               </div>
             </div>
-            <div>
-              <label class="block font-bold text-slate-700 mb-1">سعر البيع في المتجر العام للزبون (دج):</label>
-              <input type="number" id="edit-prd-store" value="${p.storePrice ?? p.basePrice}" class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-bold text-blue-700" />
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">سعر المتجر العام (دج):</label>
+                <input type="number" id="edit-prd-store" value="${p.storePrice ?? p.basePrice}" class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-bold text-blue-700" />
+              </div>
+              <div>
+                <label class="block font-bold text-rose-800 mb-1">🏷️ تخفيض هذا المنتج (%):</label>
+                <input type="number" id="edit-prd-discount" min="0" max="95" value="${p.discountPercent || 0}" class="w-full bg-white border border-rose-200 rounded-xl p-2.5 outline-none font-black text-rose-700" />
+              </div>
             </div>
           </div>
 
@@ -3657,6 +3741,7 @@ function handleUpdateProduct(e, id) {
   const basePrice = document.getElementById("edit-prd-base").value;
   const storePriceEl = document.getElementById("edit-prd-store");
   const storePrice = storePriceEl ? storePriceEl.value : "";
+  const discountPercent = document.getElementById("edit-prd-discount") ? document.getElementById("edit-prd-discount").value : 0;
   const stock = document.getElementById("edit-prd-stock").value;
   const unlimitedStock = document.getElementById("edit-prd-unlimited-stock") ? document.getElementById("edit-prd-unlimited-stock").checked : false;
   const category = document.getElementById("edit-prd-cat").value;
@@ -3664,10 +3749,25 @@ function handleUpdateProduct(e, id) {
   const images = [...modalProductImages];
   if (extraUrl) images.push(extraUrl);
 
-  window.store.updateProduct(id, { name, costPrice, basePrice, storePrice, stock, unlimitedStock, category, image: images[0], images });
+  window.store.updateProduct(id, { name, costPrice, basePrice, storePrice, discountPercent, stock, unlimitedStock, category, image: images[0], images });
   modalProductImages = [];
   closeModal();
-  showToast("تم تحديث بيانات المنتج والصور بنجاح ✓");
+  showToast("تم تحديث بيانات المنتج والصور والتخفيض بنجاح ✓");
+}
+
+function quickSetProductDiscount(productId) {
+  const p = window.store.getProductById(productId);
+  if (!p) return;
+  const current = parseFloat(p.discountPercent) || 0;
+  const val = prompt(`أدخل نسبة التخفيض (%) للمنتج "${p.name}" (أدخل 0 لإلغاء التخفيض):`, current);
+  if (val === null) return;
+  const pct = Math.min(95, Math.max(0, parseFloat(val) || 0));
+  window.store.setProductDiscount(productId, pct);
+  if (pct > 0) {
+    showToast(`تم تفعيل تخفيض -${pct}% على المنتج "${p.name}" 🏷️`);
+  } else {
+    showToast(`تم إلغاء التخفيض عن المنتج "${p.name}"`);
+  }
 }
 
 function quickAdjustStock(id, delta) {
