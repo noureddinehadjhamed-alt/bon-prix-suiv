@@ -13,11 +13,27 @@ class Store {
     } catch (e) {}
     this.state = this.loadState();
     this.repCatalogOverrides = this.loadRepCatalogLocal();
+    this.chats = this.loadChatsLocal();
     this.currentUser = this.loadCurrentUser();
     this.listeners = [];
     this.cloudStatus = "connecting"; // connecting, synced, offline
     this._isApplyingRemote = false;
     this._cloudReady = false;
+  }
+
+  loadChatsLocal() {
+    try {
+      const saved = localStorage.getItem("BON_PRIX_SUIV_CHATS_V1");
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  _saveChatsLocal() {
+    try {
+      localStorage.setItem("BON_PRIX_SUIV_CHATS_V1", JSON.stringify(this.chats || []));
+    } catch (e) {}
   }
 
   loadRepCatalogLocal() {
@@ -123,6 +139,7 @@ class Store {
       const stateRef = doc(db, "bon_prix_suiv", "main_state");
       const productsColRef = collection(db, "bon_prix_suiv_products");
       const repCatalogColRef = collection(db, "bon_prix_suiv_rep_catalog");
+      const chatsColRef = collection(db, "bon_prix_suiv_chats");
 
       // 1. Load main state (users, reps, drivers, orders, deliveryRates, etc.)
       const snap = await getDoc(stateRef);
@@ -172,6 +189,18 @@ class Store {
         this._saveRepCatalogLocal();
       } catch (e) {
         console.warn("Could not load rep catalog overrides:", e);
+      }
+
+      // 2.6 Load Customer Live Chats from dedicated collection
+      try {
+        const chatSnaps = await getDocs(chatsColRef);
+        const loadedChats = [];
+        chatSnaps.forEach(d => loadedChats.push(d.data()));
+        loadedChats.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+        this.chats = loadedChats;
+        this._saveChatsLocal();
+      } catch (e) {
+        console.warn("Could not load customer chats:", e);
       }
 
       this.cloudStatus = "synced";
@@ -228,6 +257,18 @@ class Store {
         }
       }, (err) => {
         console.warn("Firestore rep catalog snapshot error:", err);
+      });
+
+      // 6. Real-time listener on Customer Live Chats
+      onSnapshot(chatsColRef, (querySnap) => {
+        const remoteChats = [];
+        querySnap.forEach(d => remoteChats.push(d.data()));
+        remoteChats.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+        this.chats = remoteChats;
+        this._saveChatsLocal();
+        this.notifyListeners();
+      }, (err) => {
+        console.warn("Firestore chats snapshot error:", err);
       });
     } catch (e) {
       console.warn("Firebase Cloud Sync unavailable, using local storage:", e);
@@ -398,6 +439,75 @@ class Store {
         await deleteDoc(doc(db, "bon_prix_suiv_rep_catalog", docId));
       } catch (e) {
         console.warn("Failed to delete rep product override from Firestore:", e);
+      }
+    }
+    return true;
+  }
+
+  // --- Customer Live Chat Methods (رسائل الزبائن من المتجر الإلكتروني) ---
+  getChats() {
+    return (this.chats || []).slice().sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  }
+
+  getUnreadChatsCount() {
+    return (this.chats || []).filter(c => c.unreadByOwner).length;
+  }
+
+  async markChatReadByOwner(chatId) {
+    const chat = (this.chats || []).find(c => c.id === chatId);
+    if (!chat || !chat.unreadByOwner) return;
+    chat.unreadByOwner = false;
+    this._saveChatsLocal();
+    this.notifyListeners();
+    if (window.fbSync && window.fbSync.db) {
+      try {
+        const { db, doc, setDoc } = window.fbSync;
+        await setDoc(doc(db, "bon_prix_suiv_chats", chatId), JSON.parse(JSON.stringify(chat)));
+      } catch (e) {
+        console.warn("Failed to mark chat read:", e);
+      }
+    }
+  }
+
+  async replyToChat(chatId, text, senderLabel = "صاحب المتجر") {
+    const clean = (text || "").trim();
+    if (!clean) return false;
+    const chat = (this.chats || []).find(c => c.id === chatId);
+    if (!chat) return false;
+    if (!Array.isArray(chat.messages)) chat.messages = [];
+    const now = new Date();
+    chat.messages.push({
+      sender: "owner",
+      senderName: senderLabel,
+      text: clean,
+      time: now.toISOString().replace("T", " ").slice(0, 16)
+    });
+    chat.unreadByOwner = false;
+    chat.unreadByCustomer = true;
+    chat.updatedAt = now.toISOString();
+    this._saveChatsLocal();
+    this.notifyListeners();
+    if (window.fbSync && window.fbSync.db) {
+      try {
+        const { db, doc, setDoc } = window.fbSync;
+        await setDoc(doc(db, "bon_prix_suiv_chats", chatId), JSON.parse(JSON.stringify(chat)));
+      } catch (e) {
+        console.warn("Failed to send chat reply:", e);
+      }
+    }
+    return true;
+  }
+
+  async deleteChat(chatId) {
+    this.chats = (this.chats || []).filter(c => c.id !== chatId);
+    this._saveChatsLocal();
+    this.notifyListeners();
+    if (window.fbSync && window.fbSync.db && window.fbSync.deleteDoc) {
+      try {
+        const { db, doc, deleteDoc } = window.fbSync;
+        await deleteDoc(doc(db, "bon_prix_suiv_chats", chatId));
+      } catch (e) {
+        console.warn("Failed to delete chat:", e);
       }
     }
     return true;
@@ -969,10 +1079,51 @@ class Store {
       discountMinQty: minQty,
       discountMinAmount: minAmount,
       fbPixelId: (updates.fbPixelId !== undefined ? updates.fbPixelId : (current.fbPixelId || "")).trim(),
-      tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : (current.tiktokPixelId || "")).trim()
+      tiktokPixelId: (updates.tiktokPixelId !== undefined ? updates.tiktokPixelId : (current.tiktokPixelId || "")).trim(),
+      categoryMeta: updates.categoryMeta !== undefined ? updates.categoryMeta : (current.categoryMeta || {})
     };
     this.saveState();
     return this.state.storeSettings;
+  }
+
+  // --- Storefront Circular Categories Metadata (تعديل صورة وعنوان كل تصنيف في المتجر) ---
+  getCategoryMeta() {
+    const s = this.getStoreSettings();
+    if (!s.categoryMeta || typeof s.categoryMeta !== "object") {
+      s.categoryMeta = {};
+    }
+    return s.categoryMeta;
+  }
+
+  saveCategoryCustomization(oldCategoryName, { newTitle, image } = {}) {
+    const oldKey = (oldCategoryName || "عام").trim() || "عام";
+    const finalTitle = (newTitle !== undefined && String(newTitle).trim() !== "") ? String(newTitle).trim() : oldKey;
+    const meta = { ...this.getCategoryMeta() };
+    const existing = meta[oldKey] || {};
+    const finalImage = image !== undefined ? String(image).trim() : (existing.image || "");
+
+    // If category title changed, rename it across all products in inventory & sync them to cloud
+    if (finalTitle !== oldKey) {
+      delete meta[oldKey];
+      const products = this.getProducts();
+      products.forEach(p => {
+        const curCat = (p.category || "عام").trim() || "عام";
+        if (curCat === oldKey) {
+          p.category = finalTitle;
+          this.syncProductToCloud(p);
+        }
+      });
+    }
+
+    meta[finalTitle] = {
+      title: finalTitle,
+      image: finalImage
+    };
+
+    const settings = this.getStoreSettings();
+    settings.categoryMeta = meta;
+    this.saveState();
+    return meta[finalTitle];
   }
 
   evaluateStoreDiscount(totalQty, totalRawAmount, overridePercent = undefined) {

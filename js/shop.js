@@ -19,7 +19,10 @@ const shopState = {
   lastOrder: null,
   pixelsLoaded: false,
   bannerIndex: 0,
-  bannerTimer: null
+  bannerTimer: null,
+  chatSession: null, // { id, customerName, customerPhone }
+  chatDoc: null,
+  chatUnsubscribe: null
 };
 
 function getUrlRepParam() {
@@ -223,6 +226,7 @@ window.initPublicShop = async function() {
     }
 
     hydrateShopFromMainData();
+    initShopChatSession();
     injectAdPixels();
     renderShop();
 
@@ -894,29 +898,55 @@ function renderShop() {
       </div>
     ` : ''}
 
-    <!-- Storefront Top Header (Name & Logo) -->
+    <!-- Storefront Top Header (Name, Logo & Prominent Search Bar Directly Underneath) -->
     <header class="bg-white/95 backdrop-blur-md border-b border-rose-100 sticky top-0 z-30 shadow-sm">
-      <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-11 h-11 rounded-2xl bg-white border-2 border-rose-100 shadow-xs overflow-hidden p-0.5 shrink-0 flex items-center justify-center">
-            <img src="${displayLogo}" alt="${displayStoreName}" class="w-full h-full object-contain" />
+      <div class="max-w-6xl mx-auto px-4 pt-2.5 pb-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-white border-2 border-rose-100 shadow-xs overflow-hidden p-0.5 shrink-0 flex items-center justify-center">
+              <img src="${displayLogo}" alt="${displayStoreName}" class="w-full h-full object-contain" />
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-base sm:text-xl font-black bg-gradient-to-l from-red-600 to-rose-500 bg-clip-text text-transparent leading-tight truncate">${displayStoreName}</h1>
+              <p class="text-[11px] text-slate-500 font-semibold truncate">
+                ${shopState.activeRep ? `🌸 بإشراف المندوبة: ${shopState.activeRep.name}` : '✨ المتجر الإلكتروني الرسمي — الدفع عند الاستلام'}
+              </p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <h1 class="text-base sm:text-xl font-black bg-gradient-to-l from-red-600 to-rose-500 bg-clip-text text-transparent leading-tight truncate">${displayStoreName}</h1>
-            <p class="text-[11px] text-slate-500 font-semibold truncate">
-              ${shopState.activeRep ? `🌸 بإشراف المندوبة: ${shopState.activeRep.name}` : '✨ المتجر الإلكتروني الرسمي — الدفع عند الاستلام'}
-            </p>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-extrabold border border-emerald-200 transition-colors">
+              <span>💬 واتساب</span>
+            </a>
+            <button onclick="openShopCheckoutModal()" class="px-4 py-2 rounded-2xl ${cartCount > 0 ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-md shadow-red-500/20' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} font-extrabold text-xs flex items-center gap-1.5 transition-all">
+              <span>🛒</span>
+              <span>السلة</span>
+              <span class="${cartCount > 0 ? 'bg-white text-red-600' : 'bg-slate-300 text-slate-800'} text-[11px] px-1.5 py-0.5 rounded-full font-black">${cartCount}</span>
+            </button>
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <a href="https://wa.me/213${waPhone.replace(/^0/, '')}" target="_blank" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-extrabold border border-emerald-200 transition-colors">
-            <span>💬 واتساب</span>
-          </a>
-          <button onclick="openShopCheckoutModal()" class="px-4 py-2 rounded-2xl ${cartCount > 0 ? 'bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white shadow-md shadow-red-500/20' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'} font-extrabold text-xs flex items-center gap-1.5 transition-all">
-            <span>🛒</span>
-            <span>السلة</span>
-            <span class="${cartCount > 0 ? 'bg-white text-red-600' : 'bg-slate-300 text-slate-800'} text-[11px] px-1.5 py-0.5 rounded-full font-black">${cartCount}</span>
+        <!-- Prominent Pill Search Bar Directly Under Store Name (AliExpress Style) -->
+        <div class="flex items-center bg-white border-2 border-slate-900 rounded-full p-1 shadow-xs focus-within:ring-2 focus-within:ring-rose-500/30 transition-all">
+          <input
+            type="text"
+            id="shop-search-input"
+            value="${shopState.searchQuery.replace(/"/g, '&quot;')}"
+            oninput="onShopSearchInput(this.value)"
+            onkeydown="if(event.key==='Enter'){ const m=document.getElementById('shop-products-section'); if(m) m.scrollIntoView({behavior:'smooth'}); }"
+            placeholder="ابحث عن المنتج الذي تريده..."
+            class="flex-1 bg-transparent text-xs sm:text-sm font-semibold text-slate-800 placeholder:text-slate-400 px-3.5 py-1.5 outline-none"
+          />
+          ${shopState.searchQuery ? `
+            <button type="button" onclick="onShopSearchInput('')" title="مسح البحث" class="px-2 text-slate-400 hover:text-slate-700 font-bold text-base">&times;</button>
+          ` : ''}
+          <button
+            type="button"
+            onclick="const m=document.getElementById('shop-products-section'); if(m) m.scrollIntoView({behavior:'smooth'});"
+            aria-label="بحث"
+            class="bg-slate-900 hover:bg-rose-600 text-white rounded-full px-4 sm:px-5 py-2 flex items-center justify-center transition-colors shrink-0"
+          >
+            <i data-lucide="search" class="w-4 h-4"></i>
           </button>
         </div>
       </div>
@@ -1012,35 +1042,60 @@ function renderShop() {
     </div>
 
     <!-- Main Catalog -->
-    <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-1 space-y-5">
-      <!-- Search & Category Filter -->
-      <div class="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-sm space-y-3">
-        <div class="relative">
-          <input
-            type="text"
-            id="shop-search-input"
-            value="${shopState.searchQuery.replace(/"/g, '&quot;')}"
-            oninput="onShopSearchInput(this.value)"
-            placeholder="🔍 ابحث عن المنتج الذي تريده..."
-            class="w-full text-xs bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 pr-10 outline-none focus:border-rose-500 focus:bg-white transition-all"
-          />
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5"></i>
-        </div>
-
-        <div class="flex items-center gap-2 flex-wrap">
-          <button onclick="setShopCategory('all')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === 'all' ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
-            الكل (${visibleProducts.length})
+    <main id="shop-products-section" class="max-w-6xl w-full mx-auto px-4 py-5 flex-1 space-y-5">
+      <!-- Category Filter Card -->
+      <div class="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-sm">
+        <!-- Sephora-Style Circular Categories Strip (دوائر التصنيفات مع صورة وعنوان تحت كل دائرة) -->
+        <div class="flex items-start gap-3.5 sm:gap-5 overflow-x-auto pb-2 pt-1 px-1">
+          <!-- All Products Circle -->
+          <button type="button" onclick="setShopCategory('all')" class="flex flex-col items-center gap-1.5 shrink-0 w-[78px] sm:w-22 group focus:outline-none">
+            <div class="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full p-0.5 transition-all duration-200 ${shopState.categoryFilter === 'all' ? 'bg-gradient-to-tr from-red-600 via-rose-500 to-amber-400 shadow-md scale-105' : 'bg-slate-200 group-hover:bg-rose-300'}">
+              <div class="w-full h-full rounded-full bg-white p-1.5 overflow-hidden flex items-center justify-center">
+                <img src="${displayLogo}" alt="الكل" class="w-full h-full object-contain rounded-full" />
+              </div>
+            </div>
+            <span class="text-[11px] sm:text-xs leading-tight text-center line-clamp-2 ${shopState.categoryFilter === 'all' ? 'font-black text-red-600' : 'font-bold text-slate-700 group-hover:text-slate-900'}">
+              الكل (${visibleProducts.length})
+            </span>
           </button>
+
+          <!-- Discounted Products Circle (when discounts exist) -->
           ${discountedCount > 0 ? `
-            <button onclick="setShopCategory('__discounted__')" class="px-3.5 py-1.5 rounded-2xl text-xs font-black transition-all ${shopState.categoryFilter === '__discounted__' ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-sm' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'}">
-              🏷️ التخفيضات (${discountedCount})
+            <button type="button" onclick="setShopCategory('__discounted__')" class="flex flex-col items-center gap-1.5 shrink-0 w-[78px] sm:w-22 group focus:outline-none">
+              <div class="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full p-0.5 transition-all duration-200 ${shopState.categoryFilter === '__discounted__' ? 'bg-gradient-to-tr from-amber-500 via-red-600 to-rose-600 shadow-md scale-105' : 'bg-rose-200 group-hover:bg-rose-400'}">
+                <div class="w-full h-full rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white flex flex-col items-center justify-center shadow-inner">
+                  <span class="text-lg leading-none">🏷️</span>
+                  <span class="text-[10px] font-black mt-0.5">عروض</span>
+                </div>
+              </div>
+              <span class="text-[11px] sm:text-xs leading-tight text-center line-clamp-2 ${shopState.categoryFilter === '__discounted__' ? 'font-black text-red-600' : 'font-bold text-rose-700'}">
+                التخفيضات (${discountedCount})
+              </span>
             </button>
           ` : ''}
-          ${categories.map(([cat, cnt]) => `
-            <button onclick="setShopCategory('${cat.replace(/'/g, "\\'")}')" class="px-3.5 py-1.5 rounded-2xl text-xs font-extrabold transition-all ${shopState.categoryFilter === cat ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
-              ${cat} (${cnt})
-            </button>
-          `).join('')}
+
+          <!-- Dynamic Category Circles -->
+          ${(() => {
+            const catMeta = (shopState.settings && shopState.settings.categoryMeta) || {};
+            return categories.map(([cat, cnt]) => {
+              const firstInCat = visibleProducts.find(p => ((p.category || "عام").trim() || "عام") === cat);
+              const firstImgs = firstInCat ? getShopProductImages(firstInCat) : [];
+              const circleImg = (catMeta[cat] && catMeta[cat].image) ? catMeta[cat].image : (firstImgs[0] || displayLogo);
+              const isSelected = shopState.categoryFilter === cat;
+              return `
+                <button type="button" onclick="setShopCategory('${cat.replace(/'/g, "\\'")}')" class="flex flex-col items-center gap-1.5 shrink-0 w-[78px] sm:w-22 group focus:outline-none">
+                  <div class="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full p-0.5 transition-all duration-200 ${isSelected ? 'bg-gradient-to-tr from-red-600 via-rose-500 to-amber-400 shadow-md scale-105' : 'bg-gradient-to-tr from-slate-200 to-rose-100 group-hover:from-rose-300 group-hover:to-amber-200'}">
+                    <div class="w-full h-full rounded-full bg-white p-0.5 overflow-hidden flex items-center justify-center">
+                      <img src="${circleImg}" alt="${cat}" class="w-full h-full object-cover rounded-full group-hover:scale-105 transition-transform duration-300" />
+                    </div>
+                  </div>
+                  <span class="text-[11px] sm:text-xs leading-tight text-center line-clamp-2 ${isSelected ? 'font-black text-red-600' : 'font-bold text-slate-700 group-hover:text-slate-900'}">
+                    ${cat}
+                  </span>
+                </button>
+              `;
+            }).join('');
+          })()}
         </div>
       </div>
 
@@ -1115,6 +1170,48 @@ function renderShop() {
         </div>
       `}
     </main>
+
+    <!-- Floating Action Stack: Live Chat Bubble + Temu-Style Animated Cart Widget -->
+    <div class="fixed left-3 sm:left-5 bottom-20 sm:bottom-8 z-40 flex flex-col items-center gap-3 select-none">
+      <!-- Floating Customer Live Chat Button (الشات المباشر مع صاحب المتجر) -->
+      <button
+        type="button"
+        onclick="openShopChatModal()"
+        aria-label="محادثة مباشرة مع المتجر"
+        class="relative flex flex-col items-center group focus:outline-none"
+      >
+        <div class="relative w-14 h-14 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 border-[3px] border-white shadow-xl flex flex-col items-center justify-center text-white group-hover:scale-105 transition-transform">
+          <i data-lucide="message-circle" class="w-6 h-6 stroke-[2.3]"></i>
+          ${shopState.chatDoc && shopState.chatDoc.unreadByCustomer ? `
+            <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 border-2 border-white pulse-badge"></span>
+          ` : ''}
+        </div>
+        <span class="-mt-2 px-2.5 py-0.5 rounded-full bg-slate-900 group-hover:bg-blue-700 text-white text-[9px] font-extrabold shadow-md whitespace-nowrap border border-white/80">
+          ${shopState.chatDoc && shopState.chatDoc.unreadByCustomer ? 'رد جديد! 💬' : 'محادثة 💬'}
+        </span>
+      </button>
+
+      <!-- Temu-Style Floating Animated Cart Widget (أيقونة السلة العائمة المتحركة) -->
+      <button
+        type="button"
+        onclick="openShopCheckoutModal()"
+        aria-label="فتح السلة"
+        class="floating-cart-widget flex flex-col items-center group focus:outline-none"
+      >
+        <div class="relative w-16 h-16 rounded-full bg-white border-[3px] border-emerald-600 shadow-2xl flex flex-col items-center justify-center group-hover:scale-105 transition-transform">
+          <i data-lucide="shopping-cart" class="floating-cart-icon w-6 h-6 text-emerald-700 stroke-[2.4]"></i>
+          <span class="text-[10px] font-black text-emerald-800 leading-none mt-0.5">السلة</span>
+          ${cartCount > 0 ? `
+            <span class="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 rounded-full bg-red-600 text-white text-[11px] font-black flex items-center justify-center border-2 border-white shadow-md">
+              ${cartCount}
+            </span>
+          ` : ''}
+        </div>
+        <span class="-mt-2.5 px-2.5 py-0.5 rounded-full bg-emerald-600 group-hover:bg-emerald-700 text-white text-[9px] font-extrabold shadow-md whitespace-nowrap border border-white/80">
+          ${cartCount > 0 ? `إتمام الطلب (${cartCount})` : 'توصيل سريع'}
+        </span>
+      </button>
+    </div>
 
     <!-- Floating Checkout Bar on Mobile when Cart has items -->
     ${cartCount > 0 ? `
@@ -1199,4 +1296,223 @@ function renderShop() {
 
   if (window.lucide) window.lucide.createIcons();
   startShopBannerAutoplay();
+}
+
+// ==========================================
+// CUSTOMER LIVE CHAT WITH STORE OWNER (الشات المباشر مع صاحب المتجر)
+// ==========================================
+const SHOP_CHAT_SESSION_KEY = "BON_PRIX_SUIV_SHOP_CHAT_SESSION";
+
+function initShopChatSession() {
+  try {
+    const saved = localStorage.getItem(SHOP_CHAT_SESSION_KEY);
+    if (saved) {
+      shopState.chatSession = JSON.parse(saved);
+      subscribeToShopChat(shopState.chatSession.id);
+    }
+  } catch (e) {}
+}
+
+function subscribeToShopChat(chatId) {
+  if (!chatId || !window.shopFb || !window.shopFb.db) return;
+  if (shopState.chatUnsubscribe) {
+    try { shopState.chatUnsubscribe(); } catch (e) {}
+  }
+  const { db, doc, onSnapshot } = window.shopFb;
+  const chatRef = doc(db, "bon_prix_suiv_chats", chatId);
+  shopState.chatUnsubscribe = onSnapshot(chatRef, (snap) => {
+    if (snap.exists()) {
+      shopState.chatDoc = snap.data();
+      if (document.getElementById("shop-chat-modal")) {
+        renderShopChatModalBody();
+      } else {
+        renderShop();
+      }
+    }
+  });
+}
+
+function openShopChatModal() {
+  if (shopState.chatDoc && shopState.chatDoc.unreadByCustomer && window.shopFb && window.shopFb.db) {
+    shopState.chatDoc.unreadByCustomer = false;
+    const { db, doc, setDoc } = window.shopFb;
+    setDoc(doc(db, "bon_prix_suiv_chats", shopState.chatDoc.id), JSON.parse(JSON.stringify(shopState.chatDoc))).catch(() => {});
+  }
+  renderShopChatModalBody();
+}
+
+function renderShopChatModalBody() {
+  const modal = document.getElementById("shop-modal");
+  if (!modal) return;
+  const storeName = getEffectiveShopName();
+  const hasSession = Boolean(shopState.chatSession && shopState.chatSession.id);
+  const msgs = (shopState.chatDoc && Array.isArray(shopState.chatDoc.messages)) ? shopState.chatDoc.messages : [];
+
+  modal.innerHTML = `
+    <div id="shop-chat-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeShopModal()">
+      <div class="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden flex flex-col max-h-[88vh] animate-fade-in">
+        <!-- Chat Header -->
+        <div class="bg-gradient-to-r from-blue-700 to-indigo-700 text-white p-4 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-10 h-10 rounded-full bg-white p-0.5 overflow-hidden shrink-0 flex items-center justify-center">
+              <img src="${getEffectiveShopLogo()}" alt="${storeName}" class="w-full h-full object-contain rounded-full" />
+            </div>
+            <div class="min-w-0">
+              <h3 class="text-sm font-black truncate">💬 محادثة مباشرة — ${storeName}</h3>
+              <p class="text-[10px] text-blue-100">تصل رسالتك مباشرةً لإدارة المتجر وسنرد عليك فوراً</p>
+            </div>
+          </div>
+          <button onclick="closeShopModal()" class="text-white/80 hover:text-white text-2xl leading-none px-1">&times;</button>
+        </div>
+
+        ${!hasSession ? `
+          <form onsubmit="handleStartShopChat(event)" class="p-5 space-y-3 text-xs">
+            <p class="text-slate-600 leading-relaxed">مرحباً بك! أدخل اسمك ورقم هاتفك واكتب استفسارك وسنجيبك مباشرة هنا:</p>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">اسمك:</label>
+              <input type="text" id="schat-name" required placeholder="الاسم الكامل" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:border-blue-600" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رقم هاتفك:</label>
+              <input type="tel" id="schat-phone" required placeholder="05 / 06 / 07 ..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono outline-none focus:border-blue-600" />
+            </div>
+            <div>
+              <label class="block font-bold text-slate-700 mb-1">رسالتك / استفسارك:</label>
+              <textarea id="schat-first-msg" rows="3" required placeholder="السلام عليكم، أريد الاستفسار عن..." class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 outline-none focus:border-blue-600"></textarea>
+            </div>
+            <button type="submit" id="schat-start-btn" class="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-md">
+              إرسال الرسالة وبدء المحادثة ✈️
+            </button>
+          </form>
+        ` : `
+          <div id="shop-chat-scroll" class="flex-1 p-4 space-y-2.5 overflow-y-auto bg-slate-50 min-h-[260px]">
+            ${msgs.length === 0 ? `
+              <div class="text-center text-xs text-slate-400 py-8">اكتب رسالتك في الأسفل وسنرد عليك فوراً...</div>
+            ` : msgs.map(m => `
+              <div class="flex ${m.sender === 'customer' ? 'justify-start' : 'justify-end'}">
+                <div class="max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs shadow-2xs ${
+                  m.sender === 'customer'
+                    ? 'bg-blue-600 text-white rounded-tr-sm'
+                    : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm'
+                }">
+                  <div class="text-[10px] font-bold mb-0.5 ${m.sender === 'customer' ? 'text-blue-100' : 'text-rose-600'}">
+                    ${m.sender === 'customer' ? 'أنت' : `👑 ${storeName}`}
+                  </div>
+                  <div class="leading-relaxed whitespace-pre-line">${m.text}</div>
+                  <div class="text-[9px] mt-1 ${m.sender === 'customer' ? 'text-blue-200' : 'text-slate-400'} font-mono text-left">${m.time || ''}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <form onsubmit="handleSendShopChatMsg(event)" class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+            <input
+              type="text"
+              id="schat-msg-input"
+              required
+              placeholder="اكتب رسالتك هنا..."
+              class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs outline-none focus:border-blue-600"
+            />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shrink-0">
+              إرسال ✈️
+            </button>
+          </form>
+        `}
+      </div>
+    </div>
+  `;
+
+  setTimeout(() => {
+    const sc = document.getElementById("shop-chat-scroll");
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }, 40);
+}
+
+async function handleStartShopChat(e) {
+  e.preventDefault();
+  const name = document.getElementById("schat-name").value.trim();
+  const phone = document.getElementById("schat-phone").value.trim();
+  const text = document.getElementById("schat-first-msg").value.trim();
+  if (!name || !phone || !text) return;
+
+  const btn = document.getElementById("schat-start-btn");
+  if (btn) { btn.disabled = true; btn.innerText = "جاري الإرسال..."; }
+
+  const now = new Date();
+  const chatId = "CHAT-" + Date.now().toString(36).toUpperCase() + Math.floor(10 + Math.random() * 90);
+  const newChat = {
+    id: chatId,
+    customerName: name,
+    customerPhone: phone,
+    repId: shopState.activeRep ? shopState.activeRep.id : "OWNER",
+    repName: shopState.activeRep ? shopState.activeRep.name : "",
+    storeName: getEffectiveShopName(),
+    messages: [{
+      sender: "customer",
+      senderName: name,
+      text,
+      time: now.toISOString().replace("T", " ").slice(0, 16)
+    }],
+    unreadByOwner: true,
+    unreadByCustomer: false,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString()
+  };
+
+  try {
+    if (window.shopFb && window.shopFb.db) {
+      const { db, doc, setDoc } = window.shopFb;
+      await setDoc(doc(db, "bon_prix_suiv_chats", chatId), newChat);
+    }
+    shopState.chatSession = { id: chatId, customerName: name, customerPhone: phone };
+    shopState.chatDoc = newChat;
+    localStorage.setItem(SHOP_CHAT_SESSION_KEY, JSON.stringify(shopState.chatSession));
+    subscribeToShopChat(chatId);
+    renderShopChatModalBody();
+    shopToast("تم إرسال رسالتك بنجاح! سنرد عليك قريباً 💬");
+  } catch (err) {
+    alert("تعذر إرسال الرسالة، يرجى التحقق من الاتصال بالإنترنت.");
+    if (btn) { btn.disabled = false; btn.innerText = "إرسال الرسالة وبدء المحادثة ✈️"; }
+  }
+}
+
+async function handleSendShopChatMsg(e) {
+  e.preventDefault();
+  const input = document.getElementById("schat-msg-input");
+  if (!input || !input.value.trim() || !shopState.chatSession) return;
+  const text = input.value.trim();
+  input.value = "";
+
+  const now = new Date();
+  const current = shopState.chatDoc || {
+    id: shopState.chatSession.id,
+    customerName: shopState.chatSession.customerName,
+    customerPhone: shopState.chatSession.customerPhone,
+    repId: shopState.activeRep ? shopState.activeRep.id : "OWNER",
+    repName: shopState.activeRep ? shopState.activeRep.name : "",
+    storeName: getEffectiveShopName(),
+    messages: [],
+    createdAt: now.toISOString()
+  };
+  if (!Array.isArray(current.messages)) current.messages = [];
+  current.messages.push({
+    sender: "customer",
+    senderName: shopState.chatSession.customerName,
+    text,
+    time: now.toISOString().replace("T", " ").slice(0, 16)
+  });
+  current.unreadByOwner = true;
+  current.unreadByCustomer = false;
+  current.updatedAt = now.toISOString();
+  shopState.chatDoc = current;
+  renderShopChatModalBody();
+
+  if (window.shopFb && window.shopFb.db) {
+    try {
+      const { db, doc, setDoc } = window.shopFb;
+      await setDoc(doc(db, "bon_prix_suiv_chats", current.id), JSON.parse(JSON.stringify(current)));
+    } catch (err) {
+      shopToast("تعذر إرسال الرسالة، حاول مجدداً", "error");
+    }
+  }
 }

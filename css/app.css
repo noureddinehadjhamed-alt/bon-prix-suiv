@@ -70,6 +70,29 @@ img {
   animation: pulseBadge 1.5s infinite;
 }
 
+/* Temu-style Floating Animated Cart Widget */
+@keyframes floatCartBob {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  25% { transform: translateY(-5px) rotate(-2deg); }
+  50% { transform: translateY(0px) rotate(0deg); }
+  75% { transform: translateY(-4px) rotate(2deg); }
+}
+
+@keyframes cartIconWiggle {
+  0%, 78%, 100% { transform: rotate(0deg) scale(1); }
+  82% { transform: rotate(-12deg) scale(1.12); }
+  88% { transform: rotate(12deg) scale(1.12); }
+  94% { transform: rotate(-6deg) scale(1.06); }
+}
+
+.floating-cart-widget {
+  animation: floatCartBob 3.2s ease-in-out infinite;
+}
+
+.floating-cart-icon {
+  animation: cartIconWiggle 2.8s ease-in-out infinite;
+}
+
 /* Bottom Navigation Bar for Mobile */
 .mobile-bottom-nav {
   position: fixed;
