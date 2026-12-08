@@ -5,6 +5,11 @@ let activeTab = "dashboard"; // admin tabs: dashboard, products, orders, reps, d
                              // driver tabs: driverOrders, driverEarnings
 let currentFilterStatus = "all";
 let searchQuery = "";
+let orderFilterProduct = "all";
+let orderFilterRep = "all";
+let orderFilterDriver = "all";
+let orderFilterWilaya = "all";
+let orderFilterCommune = "all";
 let deliverySearchQuery = "";
 let userSearchQuery = "";
 let productSearchQuery = "";
@@ -1782,9 +1787,15 @@ function renderAdminProducts() {
                     <span class="font-bold text-slate-800">${cost.toLocaleString()} دج</span>
                   </div>
                   <div class="flex items-center justify-between text-xs">
-                    <span class="text-red-700 font-bold">السعر المرجعي (تضيف المندوبة ربحها فوقه):</span>
+                    <span class="text-red-700 font-bold">سعرك الخاص (الجملة للمندوبة):</span>
                     <span class="font-extrabold text-red-900">${base.toLocaleString()} دج</span>
                   </div>
+                  ${(p.repSuggestedPrice && parseFloat(p.repSuggestedPrice) > base) ? `
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="text-pink-700 font-bold">🌸 السعر المحدد للمندوبات (ربحها +${(parseFloat(p.repSuggestedPrice) - base).toLocaleString()} دج):</span>
+                      <span class="font-extrabold text-pink-700">${parseFloat(p.repSuggestedPrice).toLocaleString()} دج</span>
+                    </div>
+                  ` : ''}
                   <div class="pt-2 border-t border-slate-200 flex items-center justify-between text-xs">
                     <span class="text-emerald-700 font-bold">ربحك الصافي للقطعة:</span>
                     <span class="font-black text-emerald-600">+${profit.toLocaleString()} دج (${profitPct}%)</span>
@@ -2048,43 +2059,204 @@ function renderAdminDeliveryRates() {
 }
 
 // 1.5 Admin Orders Tab
+function resetAdminOrderFilters() {
+  currentFilterStatus = "all";
+  searchQuery = "";
+  orderFilterProduct = "all";
+  orderFilterRep = "all";
+  orderFilterDriver = "all";
+  orderFilterWilaya = "all";
+  orderFilterCommune = "all";
+  renderApp();
+}
+
 function renderAdminOrders() {
   const orders = window.store.getOrders();
-  
+  const drivers = window.store.getDrivers ? window.store.getDrivers() : [];
+  const reps = window.store.getReps ? window.store.getReps() : [];
+
+  // Build unique dropdown options from orders & catalog
+  const productSet = new Set();
+  const wilayaSet = new Set();
+  const communeSet = new Set();
+  const repOptionsMap = new Map();
+  repOptionsMap.set("OWNER", "👑 صاحب المتجر");
+  reps.forEach(r => repOptionsMap.set(r.id, `🌸 ${r.name}`));
+
+  orders.forEach(o => {
+    if (Array.isArray(o.items) && o.items.length > 0) {
+      o.items.forEach(it => it.productName && productSet.add(it.productName.trim()));
+    } else if (o.productName) {
+      productSet.add(o.productName.trim());
+    }
+    if (o.wilaya) wilayaSet.add(o.wilaya.trim());
+    if (o.commune && (orderFilterWilaya === "all" || (o.wilaya && o.wilaya.trim() === orderFilterWilaya))) {
+      communeSet.add(o.commune.trim());
+    }
+    if (o.repId && o.repId !== "OWNER" && !repOptionsMap.has(o.repId)) {
+      repOptionsMap.set(o.repId, `🌸 ${o.repName || o.repId}`);
+    }
+  });
+
   const filtered = orders.filter(o => {
     const matchesStatus = currentFilterStatus === "all" || o.status === currentFilterStatus;
-    const matchesSearch = !searchQuery || 
+    const matchesSearch = !searchQuery ||
       o.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      o.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      o.customerPhone.includes(searchQuery) ||
+      (o.customerName && o.customerName.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (o.customerPhone && o.customerPhone.includes(searchQuery)) ||
       (o.wilaya && o.wilaya.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      o.repName.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesStatus && matchesSearch;
+      (o.commune && o.commune.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (o.repName && o.repName.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    const matchesProduct = orderFilterProduct === "all" ||
+      (Array.isArray(o.items) && o.items.some(it => (it.productName || "").trim() === orderFilterProduct)) ||
+      (o.productName && o.productName.trim() === orderFilterProduct);
+
+    const isOwner = o.repId === "OWNER" || o.orderSource === "owner";
+    const matchesRep = orderFilterRep === "all" ||
+      (orderFilterRep === "OWNER" ? isOwner : o.repId === orderFilterRep);
+
+    const matchesDriver = orderFilterDriver === "all" ||
+      (orderFilterDriver === "__none__" ? !o.driverId : o.driverId === orderFilterDriver);
+
+    const matchesWilaya = orderFilterWilaya === "all" || (o.wilaya && o.wilaya.trim() === orderFilterWilaya);
+    const matchesCommune = orderFilterCommune === "all" || (o.commune && o.commune.trim() === orderFilterCommune);
+
+    return matchesStatus && matchesSearch && matchesProduct && matchesRep && matchesDriver && matchesWilaya && matchesCommune;
   });
+
+  const hasActiveFilters = currentFilterStatus !== "all" || Boolean(searchQuery) ||
+    orderFilterProduct !== "all" || orderFilterRep !== "all" || orderFilterDriver !== "all" ||
+    orderFilterWilaya !== "all" || orderFilterCommune !== "all";
+
+  // Totals for filtered orders (and specifically for the selected Delivery Driver!)
+  const filteredTotalAmount = filtered.reduce((s, o) => s + (o.totalCustomerAmount || ((o.sellingPrice * o.quantity) + (o.chargedDeliveryFee || 0))), 0);
+  const filteredDeliveredOrders = filtered.filter(o => o.status === "delivered");
+  const filteredDeliveredAmount = filteredDeliveredOrders.reduce((s, o) => s + (o.totalCustomerAmount || ((o.sellingPrice * o.quantity) + (o.chargedDeliveryFee || 0))), 0);
+  const filteredOutCount = filtered.filter(o => o.status === "out_for_delivery" || o.status === "pending").length;
+  const filteredReturnedCount = filtered.filter(o => o.status === "returned").length;
+  const filteredDriverFeesAll = filtered.filter(o => o.status !== "returned").reduce((s, o) => s + (parseFloat(o.standardDeliveryFee) || 0), 0);
+  const filteredDriverFeesDelivered = filteredDeliveredOrders.reduce((s, o) => s + (parseFloat(o.standardDeliveryFee) || 0), 0);
+  const filteredNetDueToStoreDelivered = Math.max(0, filteredDeliveredAmount - filteredDriverFeesDelivered);
+  const selectedDriverObj = (orderFilterDriver !== "all" && orderFilterDriver !== "__none__")
+    ? drivers.find(d => d.id === orderFilterDriver)
+    : null;
 
   return `
     <div class="space-y-4 animate-fade-in">
       
-      <!-- Filter Bar -->
-      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div class="relative flex-1">
-          <input 
-            type="text" 
-            placeholder="ابحث برقم الطلب، اسم الزبون، الولاية، الهاتف أو المندوبة..." 
-            value="${searchQuery}"
-            oninput="searchQuery = this.value; renderApp();"
-            class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 pr-9 outline-none focus:border-red-600 transition-colors"
-          />
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-3"></i>
+      <!-- Search, Status & 5-Criteria Filter Bar -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="relative flex-1">
+            <input 
+              type="text" 
+              placeholder="ابحث برقم الطلب، اسم الزبون، الولاية، البلدية، الهاتف أو المندوبة..." 
+              value="${searchQuery}"
+              oninput="searchQuery = this.value; renderApp();"
+              class="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 pr-9 outline-none focus:border-red-600 transition-colors"
+            />
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-3"></i>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+            <button onclick="currentFilterStatus = 'all'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">الكل (${orders.length})</button>
+            <button onclick="currentFilterStatus = 'out_for_delivery'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'out_for_delivery' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}">قيد التوصيل</button>
+            <button onclick="currentFilterStatus = 'delivered'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'delivered' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}">تم التسليم</button>
+            <button onclick="currentFilterStatus = 'returned'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'returned' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'}">مرتجع/ملغى</button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold">
-          <button onclick="currentFilterStatus = 'all'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">الكل (${orders.length})</button>
-          <button onclick="currentFilterStatus = 'out_for_delivery'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'out_for_delivery' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}">قيد التوصيل</button>
-          <button onclick="currentFilterStatus = 'delivered'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'delivered' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}">تم التسليم</button>
-          <button onclick="currentFilterStatus = 'returned'; renderApp();" class="px-3 py-1.5 rounded-lg transition-all ${currentFilterStatus === 'returned' ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'}">مرتجع/ملغى</button>
+        <!-- 5 Detailed Filters: Product, Sales Rep, Delivery Driver, Wilaya, Commune -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 pt-2 border-t border-slate-100 text-xs">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-1">📦 المنتج:</label>
+            <select onchange="orderFilterProduct = this.value; renderApp();" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-bold text-slate-700 outline-none focus:border-red-600">
+              <option value="all" ${orderFilterProduct === 'all' ? 'selected' : ''}>كل المنتجات</option>
+              ${Array.from(productSet).map(pn => `<option value="${pn.replace(/"/g, '&quot;')}" ${orderFilterProduct === pn ? 'selected' : ''}>${pn}</option>`).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-1">🌸 المندوبة / المصدر:</label>
+            <select onchange="orderFilterRep = this.value; renderApp();" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-bold text-slate-700 outline-none focus:border-red-600">
+              <option value="all" ${orderFilterRep === 'all' ? 'selected' : ''}>الكل (المتجر والمندوبات)</option>
+              ${Array.from(repOptionsMap.entries()).map(([rid, label]) => `<option value="${rid}" ${orderFilterRep === rid ? 'selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-emerald-700 mb-1">🚚 عامل التوصيل:</label>
+            <select onchange="orderFilterDriver = this.value; renderApp();" class="w-full bg-emerald-50/70 border border-emerald-200 rounded-xl px-2.5 py-2 font-extrabold text-emerald-900 outline-none focus:border-emerald-600">
+              <option value="all" ${orderFilterDriver === 'all' ? 'selected' : ''}>كل عمال التوصيل</option>
+              ${drivers.map(d => `<option value="${d.id}" ${orderFilterDriver === d.id ? 'selected' : ''}>🚚 ${d.name}</option>`).join('')}
+              <option value="__none__" ${orderFilterDriver === '__none__' ? 'selected' : ''}>بدون عامل محدد</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-1">📍 الولاية:</label>
+            <select onchange="orderFilterWilaya = this.value; orderFilterCommune = 'all'; renderApp();" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-bold text-slate-700 outline-none focus:border-red-600">
+              <option value="all" ${orderFilterWilaya === 'all' ? 'selected' : ''}>كل الولايات</option>
+              ${Array.from(wilayaSet).map(w => `<option value="${w.replace(/"/g, '&quot;')}" ${orderFilterWilaya === w ? 'selected' : ''}>${w}</option>`).join('')}
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 mb-1">🏘️ البلدية:</label>
+            <select onchange="orderFilterCommune = this.value; renderApp();" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 font-bold text-slate-700 outline-none focus:border-red-600">
+              <option value="all" ${orderFilterCommune === 'all' ? 'selected' : ''}>كل البلديات</option>
+              ${Array.from(communeSet).map(c => `<option value="${c.replace(/"/g, '&quot;')}" ${orderFilterCommune === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
         </div>
+
+        ${hasActiveFilters ? `
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <span class="font-bold text-slate-600">النتائج المطابقة للفلاتر: <strong class="text-slate-900">${filtered.length}</strong> طلبية (إجمالي التحصيل: <strong class="text-blue-700">${filteredTotalAmount.toLocaleString()} دج</strong>)</span>
+            <button type="button" onclick="resetAdminOrderFilters()" class="px-3 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-bold text-[11px]">✕ مسح كل الفلاتر</button>
+          </div>
+        ` : ''}
       </div>
+
+      <!-- Dedicated Delivery Driver Order Totals Card (عند تحديد عامل توصيل من الفلتر) -->
+      ${orderFilterDriver !== "all" ? `
+        <div class="bg-gradient-to-r from-emerald-900 to-teal-800 text-white rounded-2xl p-4 shadow-md space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-xl shrink-0">🚚</div>
+              <div>
+                <h4 class="text-sm font-black">ملخص وحساب طلبيات عامل التوصيل: ${selectedDriverObj ? selectedDriverObj.name : 'بدون عامل محدد'}</h4>
+                <p class="text-[11px] text-emerald-100">
+                  إجمالي الطلبيات: <strong>${filtered.length}</strong> (مسلمة: ${filteredDeliveredOrders.length} | قيد التوصيل: ${filteredOutCount} | مرتجع: ${filteredReturnedCount})
+                </p>
+              </div>
+            </div>
+            <span class="text-[11px] bg-white/15 px-3 py-1 rounded-full font-bold self-start sm:self-center">
+              مجموع كل الطلبيات المفلترة: ${filteredTotalAmount.toLocaleString()} دج
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
+            <div class="bg-white/10 border border-white/15 rounded-xl p-2.5">
+              <span class="block text-[10px] text-emerald-100">مجموع الطلبيات المسلمة</span>
+              <span class="text-sm sm:text-base font-black text-white">${filteredDeliveredAmount.toLocaleString()} دج</span>
+            </div>
+            <div class="bg-white/10 border border-white/15 rounded-xl p-2.5">
+              <span class="block text-[10px] text-emerald-100">أتعاب التوصيل (المسلمة)</span>
+              <span class="text-sm sm:text-base font-black text-amber-300">${filteredDriverFeesDelivered.toLocaleString()} دج</span>
+            </div>
+            <div class="bg-white/10 border border-white/15 rounded-xl p-2.5">
+              <span class="block text-[10px] text-emerald-100">أتعاب التوصيل (الكل غير المرتجع)</span>
+              <span class="text-sm sm:text-base font-black text-sky-200">${filteredDriverFeesAll.toLocaleString()} دج</span>
+            </div>
+            <div class="bg-emerald-500/30 border border-emerald-300/40 rounded-xl p-2.5">
+              <span class="block text-[10px] text-white font-bold">صافي المستحق للمتجر (المسلمة)</span>
+              <span class="text-sm sm:text-base font-black text-white">${filteredNetDueToStoreDelivered.toLocaleString()} دج</span>
+            </div>
+          </div>
+        </div>
+      ` : ''}
 
       <!-- Mobile Complete Order Cards (100% of details visible without horizontal scroll) -->
       <div class="md:hidden space-y-3">
@@ -2566,11 +2738,15 @@ function renderRepOrderItemRowHtml(products, isFirst = false) {
       </div>
       <select onchange="onRepItemProductChange(this)" required class="rep-item-product w-full text-xs bg-white border border-slate-200 rounded-xl p-2.5 font-semibold text-slate-800 outline-none focus:border-pink-500">
         <option value="">-- اختر المنتج من المخزون --</option>
-        ${products.map(p => `
-          <option value="${p.id}" data-baseprice="${p.basePrice}" data-stock="${window.store.getAvailableStock(p.id)}">
-            ${p.name} (متاح: ${window.store.getAvailableStock(p.id)} | السعر المرجعي: ${p.basePrice} دج)
+        ${products.map(p => {
+          const suggested = (p.repSuggestedPrice && parseFloat(p.repSuggestedPrice) > p.basePrice) ? parseFloat(p.repSuggestedPrice) : p.basePrice;
+          const defProfit = Math.max(0, suggested - p.basePrice);
+          return `
+          <option value="${p.id}" data-baseprice="${p.basePrice}" data-repprice="${suggested}" data-stock="${window.store.getAvailableStock(p.id)}">
+            ${p.name} (متاح: ${window.store.getAvailableStock(p.id)} | الجملة: ${p.basePrice} دج${defProfit > 0 ? ` | المحدد لكِ: ${suggested} دج (+${defProfit} ربح)` : ''})
           </option>
-        `).join('')}
+        `;
+        }).join('')}
       </select>
       <div class="grid grid-cols-2 gap-2.5">
         <div>
@@ -2609,9 +2785,8 @@ function onRepItemProductChange(selectEl) {
   const priceInput = row.querySelector(".rep-item-price");
   if (opt && opt.value && priceInput) {
     const base = parseFloat(opt.getAttribute("data-baseprice")) || 0;
-    if (!priceInput.value || parseFloat(priceInput.value) < base) {
-      priceInput.value = base;
-    }
+    const repSuggested = parseFloat(opt.getAttribute("data-repprice")) || base;
+    priceInput.value = repSuggested >= base ? repSuggested : base;
     priceInput.min = base;
   }
   updateRepProfitCalculator();
@@ -3411,6 +3586,19 @@ function openAddProductModal() {
               </div>
             </div>
 
+            <div>
+              <label class="block font-bold text-pink-800 mb-1">
+                🌸 السعر المحدد للمندوبات (دج — أكبر من سعرك، الفارق ربح للمندوبة):
+              </label>
+              <input
+                type="number"
+                id="prd-rep-price"
+                oninput="updateModalProfitCalc()"
+                placeholder="مثلاً: 3000 (يمكن للمندوبة رفعه أكثر لزيادة ربحها)"
+                class="w-full bg-white border border-pink-200 rounded-xl p-2.5 outline-none font-extrabold text-pink-700 focus:border-pink-600"
+              />
+            </div>
+
             <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="block font-bold text-slate-700 mb-1">
@@ -3623,6 +3811,7 @@ function handleSaveProduct(e) {
   const basePrice = document.getElementById("prd-base-price").value;
   const storePriceEl = document.getElementById("prd-store-price");
   const storePrice = storePriceEl ? storePriceEl.value : "";
+  const repSuggestedPrice = document.getElementById("prd-rep-price") ? document.getElementById("prd-rep-price").value : "";
   const discountPercent = document.getElementById("prd-discount-pct") ? document.getElementById("prd-discount-pct").value : 0;
   const stock = document.getElementById("prd-stock").value;
   const unlimitedStock = document.getElementById("prd-unlimited-stock") ? document.getElementById("prd-unlimited-stock").checked : false;
@@ -3634,7 +3823,7 @@ function handleSaveProduct(e) {
   const image = images[0] || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=300&q=80";
   const description = document.getElementById("prd-desc").value;
 
-  window.store.addProduct({ name, costPrice, basePrice, storePrice, discountPercent, stock, unlimitedStock, category, minStockAlert, image, images: images.length ? images : [image], description });
+  window.store.addProduct({ name, costPrice, basePrice, repSuggestedPrice, storePrice, discountPercent, stock, unlimitedStock, category, minStockAlert, image, images: images.length ? images : [image], description });
   modalProductImages = [];
   closeModal();
   showToast(`تمت إضافة المنتج للمخزون مع ${Math.max(1, images.length)} صورة بنجاح ✨`);
@@ -3673,6 +3862,10 @@ function openEditProductModal(id) {
                 <label class="block font-bold text-slate-700 mb-1">سعر بيعك (للمندوبة):</label>
                 <input type="number" id="edit-prd-base" value="${p.basePrice}" required class="w-full bg-white border border-slate-200 rounded-xl p-2.5 outline-none font-extrabold text-red-700" />
               </div>
+            </div>
+            <div>
+              <label class="block font-bold text-pink-800 mb-1">🌸 السعر المحدد للمندوبات (أكبر من سعرك — الفارق ربح للمندوبة):</label>
+              <input type="number" id="edit-prd-rep-price" value="${p.repSuggestedPrice ?? p.basePrice}" class="w-full bg-white border border-pink-200 rounded-xl p-2.5 outline-none font-extrabold text-pink-700" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -3761,6 +3954,7 @@ function handleUpdateProduct(e, id) {
   const basePrice = document.getElementById("edit-prd-base").value;
   const storePriceEl = document.getElementById("edit-prd-store");
   const storePrice = storePriceEl ? storePriceEl.value : "";
+  const repSuggestedPrice = document.getElementById("edit-prd-rep-price") ? document.getElementById("edit-prd-rep-price").value : "";
   const discountPercent = document.getElementById("edit-prd-discount") ? document.getElementById("edit-prd-discount").value : 0;
   const stock = document.getElementById("edit-prd-stock").value;
   const unlimitedStock = document.getElementById("edit-prd-unlimited-stock") ? document.getElementById("edit-prd-unlimited-stock").checked : false;
@@ -3769,7 +3963,7 @@ function handleUpdateProduct(e, id) {
   const images = [...modalProductImages];
   if (extraUrl) images.push(extraUrl);
 
-  window.store.updateProduct(id, { name, costPrice, basePrice, storePrice, discountPercent, stock, unlimitedStock, category, image: images[0], images });
+  window.store.updateProduct(id, { name, costPrice, basePrice, repSuggestedPrice, storePrice, discountPercent, stock, unlimitedStock, category, image: images[0], images });
   modalProductImages = [];
   closeModal();
   showToast("تم تحديث بيانات المنتج والصور والتخفيض بنجاح ✓");

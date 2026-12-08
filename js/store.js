@@ -362,16 +362,20 @@ class Store {
   getRepEffectiveStorePrice(rep, product) {
     if (!product) return 0;
     const base = parseFloat(product.basePrice) || 0;
+    const suggested = (product.repSuggestedPrice !== undefined && product.repSuggestedPrice !== "" && parseFloat(product.repSuggestedPrice) > base)
+      ? parseFloat(product.repSuggestedPrice)
+      : 0;
     if (rep) {
       const ov = this.getRepProductOverride(rep.id, product.id);
       if (ov && ov.customPrice !== null && ov.customPrice !== undefined && ov.customPrice !== "") {
         const cp = parseFloat(ov.customPrice);
         if (!isNaN(cp) && cp >= base) return cp;
       }
+      if (suggested > base) return suggested;
       const margin = rep.storeMargin !== undefined ? parseFloat(rep.storeMargin) : 500;
       return base + Math.max(0, isNaN(margin) ? 0 : margin);
     }
-    return base;
+    return suggested > base ? suggested : base;
   }
 
   getRepEffectiveProductImages(repId, product) {
@@ -1192,6 +1196,10 @@ class Store {
     const storePrice = (product.storePrice !== undefined && product.storePrice !== "")
       ? parseFloat(product.storePrice)
       : basePrice;
+    const rawRepSuggested = (product.repSuggestedPrice !== undefined && product.repSuggestedPrice !== "")
+      ? parseFloat(product.repSuggestedPrice)
+      : basePrice;
+    const repSuggestedPrice = (!isNaN(rawRepSuggested) && rawRepSuggested >= basePrice) ? rawRepSuggested : basePrice;
     const rawPrdDisc = parseFloat(product.discountPercent) || 0;
     const discountPercent = Math.min(95, Math.max(0, isNaN(rawPrdDisc) ? 0 : rawPrdDisc));
     const defaultImg = "https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=300&q=80";
@@ -1209,6 +1217,7 @@ class Store {
       category: product.category || "عام",
       costPrice,
       basePrice,
+      repSuggestedPrice,
       storePrice,
       discountPercent,
       stock: parseInt(product.stock) || 0,
@@ -1242,6 +1251,14 @@ class Store {
       category: updates.category ?? p.category,
       costPrice: updates.costPrice !== undefined ? parseFloat(updates.costPrice) : p.costPrice,
       basePrice: updates.basePrice !== undefined ? parseFloat(updates.basePrice) : p.basePrice,
+      repSuggestedPrice: (() => {
+        const nextBase = updates.basePrice !== undefined ? parseFloat(updates.basePrice) : p.basePrice;
+        if (updates.repSuggestedPrice !== undefined && updates.repSuggestedPrice !== "") {
+          const v = parseFloat(updates.repSuggestedPrice);
+          return (!isNaN(v) && v >= nextBase) ? v : nextBase;
+        }
+        return (p.repSuggestedPrice !== undefined && p.repSuggestedPrice >= nextBase) ? p.repSuggestedPrice : nextBase;
+      })(),
       storePrice: updates.storePrice !== undefined && updates.storePrice !== "" ? parseFloat(updates.storePrice) : (p.storePrice ?? p.basePrice),
       discountPercent: updates.discountPercent !== undefined
         ? Math.min(95, Math.max(0, parseFloat(updates.discountPercent) || 0))

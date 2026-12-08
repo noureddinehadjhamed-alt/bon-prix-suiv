@@ -130,6 +130,10 @@ function getShopOriginalPrice(p) {
       const cp = parseFloat(ov.customPrice);
       if (!isNaN(cp) && cp >= base) return cp;
     }
+    const suggested = (p.repSuggestedPrice !== undefined && p.repSuggestedPrice !== "" && parseFloat(p.repSuggestedPrice) > base)
+      ? parseFloat(p.repSuggestedPrice)
+      : 0;
+    if (suggested > base) return suggested;
     const margin = shopState.activeRep.storeMargin !== undefined ? parseFloat(shopState.activeRep.storeMargin) : 500;
     return base + Math.max(0, isNaN(margin) ? 0 : margin);
   }
